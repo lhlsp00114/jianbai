@@ -1,9 +1,9 @@
 <template>
   <teleport :to="target ?? 'body'" :disabled="!target">
-    <section v-show="!!target" class="lightingPanel nodrag nopan nowheel" aria-label="图片打光" @pointerdown.stop @mousedown.stop @dblclick.stop @wheel.stop @keydown.stop>
+    <section v-show="!!target" class="lightingPanel nodrag nopan nowheel" aria-label="调整光线" @pointerdown.stop @mousedown.stop @dblclick.stop @wheel.stop @keydown.stop>
       <header class="panelHeader">
-        <div><icon-sun :size="18" /><strong>打光</strong><span>调整光线，保留画面</span></div>
-        <el-button :icon="IconX" text :disabled="generating" aria-label="关闭打光" @click="emit('close')" />
+        <div><icon-sun :size="18" /><strong>调整光线</strong></div>
+        <el-button :icon="IconX" text :disabled="generating" aria-label="关闭" @click="emit('close')" />
       </header>
       <div class="lightingWorkspace">
         <div class="stageColumn">

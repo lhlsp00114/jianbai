@@ -124,13 +124,16 @@ import { ElMessage } from "element-plus";
 import { arrangeCanvas } from "../arrangeCanvas";
 
 const props = defineProps<{
+  active: boolean;
+  ready: boolean;
   canvasId: string;
   directory: string | undefined;
   batchHistory: (action: () => Promise<void>) => Promise<void>;
 }>();
+const emit = defineEmits<{ search: [] }>();
 const snapEnabled = defineModel<boolean>("snapEnabled", { required: true });
 const showEdges = defineModel<boolean>("showEdges", { required: true });
-const selectedTool = defineModel<"move" | "hand">("selectedTool", { required: true });
+const selectedTool = defineModel<"move" | "hand" | "select">("selectedTool", { required: true });
 const workspaceActions = inject<{
   undoDisabled: () => boolean;
   redoDisabled: () => boolean;
@@ -219,15 +222,49 @@ async function undoArrange() {
 <style lang="scss" scoped>
 .canvasMiniMap.vue-flow__minimap { bottom: 46px; }
 
-@container canvasWorkspace (max-width: 1040px) {
-  .canvasControlsPanel.vue-flow__panel { bottom: 46px; }
-  .canvasMiniMap.vue-flow__minimap { bottom: 92px; }
+// 触屏放大控制按钮，地图与窄屏避让距离按 42px 的卡片高度同步；须写在窄屏规则之前，避免覆盖窄屏位置。
+@media (any-pointer: coarse) {
+  .canvasMiniMap.vue-flow__minimap { bottom: 54px; }
+}
+
+[data-canvas-layout="default"] {
+  @container canvasWorkspace (max-width: 1040px) {
+    .canvasControlsPanel.vue-flow__panel { bottom: 46px; }
+    .canvasMiniMap.vue-flow__minimap { bottom: 92px; }
+
+    @media (any-pointer: coarse) {
+      .canvasControlsPanel.vue-flow__panel { bottom: 54px; }
+      .canvasMiniMap.vue-flow__minimap { bottom: 108px; }
+    }
+  }
+}
+
+.canvasControlsPanel.vue-flow__panel.center { margin-inline: 0; }
+
+.sideToolbar {
+  .canvasControlsPanel {
+    max-width: calc(100% - 30px);
+    .canvasControlsCard { overflow-x: auto; scrollbar-width: none; }
+  }
+
+  // 矮屏的小地图与左侧工具栏处于同一高度，向内错开一个按钮的宽度。
+  @media (max-height: 640px) {
+    .canvasMiniMap.vue-flow__minimap { left: 54px; }
+  }
+}
+
+@container canvasWorkspace (min-width: 769px) {
+  .canvasMiniMap.vue-flow__minimap.besideControls { bottom: 0; }
 }
 
 .canvasControlsCard {
   border: 0;
   border-radius: 9px;
   background: var(--workspaceChromeSurface);
+}
+
+@media (any-pointer: coarse) {
+  .canvasControlsCard { height: 42px; }
 }
 
 .canvasControls {

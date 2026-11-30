@@ -3,7 +3,7 @@
     v-bind="nodeProps"
     :topVisible="node.selected"
     :bottomVisible="node.selected"
-    :bottomWidth="actions?.mode === 'speed' ? 440 : 720"
+    :bottomWidth="720"
     topWidth="max-content"
     :downloadUrl="previewUrl"
     :downloadName="outputFile?.url.split(/[\\/]/).at(-1)"
@@ -12,8 +12,8 @@
     <template #topActions>
       <el-button :icon="IconTextRecognition" :loading="transcribing" :disabled="busy || !outputFile" text title="音频转文本" aria-label="音频转文本" @click.stop="transcribe">转文本</el-button>
       <el-button v-if="transcribing" :icon="IconPlayerStop" text title="取消转文本" aria-label="取消转文本" @click.stop="cancelTranscription">取消</el-button>
-      <el-button :icon="IconScissors" :disabled="busy || !previewUrl" text title="截取音频" aria-label="截取音频" @click.stop="actions?.open('clip')">截取</el-button>
-      <el-button :icon="IconGauge" :disabled="busy || !previewUrl" text title="音频变速" aria-label="音频变速" @click.stop="actions?.open('speed')">变速</el-button>
+      <el-button :icon="IconScissors" :disabled="busy || !previewUrl" text title="截取音频" aria-label="截取音频" @click.stop="actions?.open('audioClip', $event)">截取</el-button>
+      <el-button :icon="IconGauge" :disabled="busy || !previewUrl" text title="音频变速" aria-label="音频变速" @click.stop="actions?.open('audioSpeed', $event)">变速</el-button>
       <el-button :icon="IconTransfer" :loading="uploading" :disabled="busy" text title="替换音频" aria-label="替换音频" @click.stop="fileInput?.click()">替换音频</el-button>
       <input ref="fileInput" type="file" accept="audio/*" hidden aria-label="选择替换音频" :disabled="busy" @change="replaceOutput" />
     </template>
@@ -26,8 +26,7 @@
       <pre v-if="resultText" class="resultText nodrag nowheel" @pointerdown.stop @wheel.stop>{{ resultText }}</pre>
     </div>
     <template #bottom>
-      <div v-if="actions?.mode === 'speed'" ref="speedTarget" />
-      <el-card v-else class="promptCard" :class="{ hasPrompt: taskPresentation.prompt }" shadow="never" :bodyStyle="{ padding: '18px 20px 14px' }">
+      <el-card class="promptCard" :class="{ hasPrompt: taskPresentation.prompt }" shadow="never" :bodyStyle="{ padding: '18px 20px 14px' }">
         <referenceItem v-if="refList.length" v-model="refList" :inactiveIndices="inactiveReferenceIndices" @preview="setReferencePreview" @remove="removeReference" />
         <el-button v-if="selectedModel && (referenceLimit > 0 || imageReferenceLimit > 0)" class="referenceButton" text size="small" :disabled="busy" @click="selectAssetReference().catch(error => showNodeError(error, '添加参考素材失败'))">添加参考素材</el-button>
         <audioParameters v-model="data.other" :model="selectedModel" section="content" :disabled="busy" />
@@ -74,7 +73,7 @@
       </el-card>
     </template>
   </nodeSkeleton>
-  <audioActions ref="actions" v-model:pcmOptions="pcmOptions" :file="outputFile" :src="previewUrl" :target="speedTarget" :disabled="generating || deleting || uploading || transcribing" @pause="player?.pause()" />
+  <audioActions ref="actions" v-model:pcmOptions="pcmOptions" :file="outputFile" :src="previewUrl" :disabled="generating || deleting || uploading || transcribing" @pause="player?.pause()" />
 </template>
 
 <script setup lang="ts">
@@ -134,7 +133,6 @@ const deleting = ref(false);
 const fileInput = ref<HTMLInputElement>();
 const player = ref<InstanceType<typeof audioPlayer>>();
 const actions = ref<InstanceType<typeof audioActions>>();
-const speedTarget = ref<HTMLElement>();
 const outputFile = computed(() => outputs.value.audio?.dataType === "AUDIO" ? outputs.value.audio.value : undefined);
 const resultText = computed(() => outputs.value.text?.dataType === "STRING" ? outputs.value.text.value : "");
 const pcmOptions = ref<Partial<PcmOptions>>({});

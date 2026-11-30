@@ -9,6 +9,7 @@ export type TextSnapshot = { text: string; revision: string; encoding: "utf-8" |
 const client = axios.create({ baseURL: "/api/workspaces/files", headers: { "x-toonflow-workspace": "1" } });
 registerApiLanguage(client);
 const fileUrls = new Map<string, { directory: string; path: string; url: Promise<string>; users: number; controller: AbortController }>();
+const linkedMedia = actualPlatform.isLocalDesktop && !actualPlatform.isWindows && !actualPlatform.isMac;
 const canvasPreviewConcurrency = 4;
 const canvasPreviewQueue: (() => void)[] = [];
 let activeCanvasPreviews = 0;
@@ -93,9 +94,13 @@ export default function useWorkspaceFiles(directory?: MaybeRefOrGetter<string | 
     if (!entry) {
       const controller = new AbortController();
       const read = async () => {
-        const { data } = await client.get<Blob>("/read", { params: { directory, path }, responseType: "blob", signal: controller.signal });
+        if (linkedMedia && /^(video|audio)\//.test(mimeType ?? "")) {
+          const { data } = await client.post<{ data: { url: string } }>("/link", { directory, path }, { signal: controller.signal });
+          return data.data.url;
+        }
+        const { data, headers } = await client.get<ArrayBuffer>("/read", { params: { directory, path }, responseType: "arraybuffer", signal: controller.signal });
         controller.signal.throwIfAborted();
-        return URL.createObjectURL(mimeType && data.type !== mimeType ? new Blob([data], { type: mimeType }) : data);
+        return URL.createObjectURL(new Blob([data], { type: mimeType || String(headers["content-type"] || "") }));
       };
       const url = queueCanvasPreviews ? queueCanvasPreview(read, controller.signal) : read();
       entry = { directory, path, url, users: 0, controller };

@@ -205,6 +205,7 @@ const homeSections = [
   { id: "trumanMap", label: "白模预演 TrumanMap", icon: IconCompass },
 ];
 const mobileConnect = defineAsyncComponent(() => import("@/components/mobileConnect.vue"));
+const pluginMarket = defineAsyncComponent(() => import("@/components/settings/panels/pluginMarket/index.vue"));
 const router = useRouter();
 const pageLifetime = new AbortController();
 async function confirmPhotoCraftLeave() {
@@ -605,6 +606,12 @@ async function createProject(fromPrompt = true) {
             .sidebarLogo { opacity: 0; }
             .sidebarToggle { opacity: 1; }
           }
+        }
+
+        // 触屏没有悬停，收起后直接显示展开按钮。
+        @media (min-width: 901px) and (any-pointer: coarse) {
+          .sidebarLogo { opacity: 0; }
+          .sidebarToggle { opacity: 1; }
         }
       }
 

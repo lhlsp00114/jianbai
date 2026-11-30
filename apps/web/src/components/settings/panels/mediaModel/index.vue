@@ -24,6 +24,7 @@
             <el-text size="small" type="info">{{ item.models.length }} 个模型</el-text>
           </div>
           <el-space class="itemActions" wrap>
+            <providerCostSettings v-if="!item.loadError" :key="item.id" :providerId="item.id" :providerLabel="item.label" />
             <el-popconfirm v-if="upgradeVersion(item)" title="升级会用新版代码覆盖此供应商，自行修改的代码和模型不会保留，连接配置保留。确定升级？" width="280" confirmButtonText="升级" cancelButtonText="取消" @confirm="upgradeProvider(item)">
               <template #reference><el-button text type="warning" :icon="IconArrowUp" :loading="upgradingFile === item.fileName" :disabled="busy || !item.revision">升级</el-button></template>
             </el-popconfirm>
@@ -109,7 +110,7 @@ function openAdd(mode: "builtin" | "custom") {
 
 function editProviderCode(provider: MediaProvider) {
   if (provider.id === "toonflow" || busy.value || !provider.revision) return;
-  openAdd();
+  openAdd("custom");
   editingSourceProvider.value = provider;
 }
 

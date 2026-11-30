@@ -19,7 +19,7 @@
       <el-button :icon="IconLayersSubtract" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('separate')">分离音视频</el-button>
       <el-button :icon="IconScissors" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('trim')">截取片段</el-button>
       <el-button :icon="IconMovie" text :loading="actions?.creatingAnalysis" :disabled="!outputFile || uploading || exporting || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createFrameAnalysis()">逐帧拉片</el-button>
-      <el-button text disabled>更多</el-button>
+      <mediaToolMenu :tools="actions?.tools ?? []" :source="outputFile" sourceKind="video" :disabled="uploading || exporting || actions?.processing || actions?.creatingAnalysis || player?.capturing" @select="actions?.openTool($event)" />
     </template>
     <template #topRightActions>
       <el-dropdown trigger="click" placement="bottom-end" :disabled="!player?.ready || player?.capturing || uploading || exporting" @command="player?.captureFrame($event)">
@@ -93,6 +93,7 @@ import videoPlayer from "./components/videoPlayer.vue";
 import videoActions from "./components/videoActions.vue";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import { emptyMediaCardWidth, getMediaPreviewSize } from "@toonflow/node-shared/mediaPreviewSize";
+import mediaToolMenu from "@toonflow/node-shared/mediaToolMenu";
 import mediaHistory from "@toonflow/node-shared/mediaHistory";
 import eagleMenuItem from "@toonflow/node-shared/eagleMenuItem";
 

@@ -28,10 +28,8 @@
       <el-button text :disabled="uploading || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting || !previewUrl" title="图层分离" aria-label="图层分离" @click.stop="layerSplit?.open()">图层分离</el-button>
       <imageEditMenu :loading="creatingRotation" :disabled="uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" @rotate="createRotation(outputFile)" @crop="startEditor('crop')" @color="startEditor('color')" />
       <imageAgentMenu :disabled="!outputFile" />
-      <el-dropdown trigger="click" @command="collage?.open()">
-        <el-button text>更多<icon-chevron-down :size="14" /></el-button>
-        <template #dropdown><el-dropdown-menu><el-dropdown-item command="collage">拼图</el-dropdown-item></el-dropdown-menu></template>
-      </el-dropdown>
+      <el-button text @click.stop="collage?.open()">拼图</el-button>
+      <mediaToolMenu :tools="imageTools" :source="outputFile" sourceKind="image" :disabled="toolsDisabled || toolDialog?.busy" @select="openTool" />
     </template>
     <template #topRightActions>
       <el-button :icon="IconPencil" :disabled="uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="标记" aria-label="标记" @click.stop="startEditor('mark')" />
@@ -110,12 +108,13 @@
   <imagePanorama ref="panorama" :src="imagePreviewUrl" :source="outputFile" :disabled="uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting" @open="openPanorama" />
   <imageGridSplit ref="gridSplit" :src="imagePreviewUrl" :disabled="uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy" :active="node.selected" />
   <imageCollage ref="collage" />
+  <mediaToolDialog ref="toolDialog" :file="outputFile" :src="imagePreviewUrl" :disabled="toolsDisabled" :run="runImageTool" />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { IconPhoto, IconUpload, IconFolder, IconLayoutGrid, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown, IconSparkles, IconArrowsMaximize } from "@tabler/icons-vue";
-import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessage } from "element-plus";
+import { ElButton, ElMessage } from "element-plus";
 import { nodeSkeleton, nodeTools, useNode, uploadNodeFile, z, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import { emptyMediaCardWidth, getMediaPreviewSize } from "@toonflow/node-shared/mediaPreviewSize";
@@ -133,6 +132,10 @@ import imageSmartEdit from "./components/imageSmartEdit.vue";
 import imageOutpaint from "./components/imageOutpaint.vue";
 import type { OutpaintDraftInput } from "./imageOutpaint";
 import { useImageRotation, type ImageRotation } from "./useImageRotation";
+import mediaToolMenu from "@toonflow/node-shared/mediaToolMenu";
+import mediaToolDialog from "@toonflow/node-shared/mediaToolDialog";
+import type { MediaToolSelection } from "@toonflow/node-shared/mediaTools";
+import { imageTools, runImageTool } from "./imageTools";
 import mediaHistory from "@toonflow/node-shared/mediaHistory";
 import eagleMenuItem from "@toonflow/node-shared/eagleMenuItem";
 
@@ -168,6 +171,8 @@ const multiAngleTarget = ref<HTMLElement>();
 const multiAngleVisible = ref(false);
 const panorama = ref<InstanceType<typeof imagePanorama>>();
 const uploading = ref(false);
+const toolDialog = ref<InstanceType<typeof mediaToolDialog>>();
+const toolsDisabled = computed(() => !!(uploading.value || data.value.rotationDraft || outpaintVisible.value || layerSplit.value?.active || editor.value?.busy || lighting.value?.generating || multiAngle.value?.generating || panorama.value?.busy || gridSplit.value?.splitting));
 const skeleton = ref<InstanceType<typeof nodeSkeleton>>();
 const mediaHistoryRef = ref<InstanceType<typeof mediaHistory>>();
 const smartEditToolbar = ref<HTMLElement>();
@@ -252,6 +257,14 @@ async function saveRotation(file: File, signal: AbortSignal) {
   signal.throwIfAborted();
   outputs.value.image = { dataType: "IMAGE", value: { url, mimeType: "image/png" } };
   data.value.rotationDraft = undefined;
+}
+
+function openTool(choice: MediaToolSelection) {
+  if (toolsDisabled.value || toolDialog.value?.busy || !outputFile.value) return;
+  editor.value?.cancel();
+  lightingVisible.value = false;
+  multiAngleVisible.value = false;
+  toolDialog.value?.open(choice);
 }
 
 function openPanorama() {

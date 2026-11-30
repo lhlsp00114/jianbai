@@ -209,7 +209,10 @@ const baseModel = useNodeModelSelection(models, computed({ get: () => data.value
 const selectedModel = computed(() => videoModelOptions(baseModel.value, data.value.other, data.value.mode));
 // ACT: 复用模型已有的比例字段；未声明能力的旧供应商保留通用选项。
 function getRatios(choice?: NodeMediaModel) {
-  return choice?.videoVariants ? choice.imageRatios ?? [] : choice?.imageRatios?.length ? choice.imageRatios : ["16:9", "9:16", "1:1", "4:3", "3:4"];
+  const ratios = choice?.imageRatios ?? [];
+  const mapped = choice?.durationResolutionMap?.flatMap(item => item.ratio ?? item.imageRatios ?? []) ?? [];
+  if (ratios.length || mapped.length || choice?.videoVariants) return [...new Set([...ratios, ...mapped])];
+  return ["16:9", "9:16", "1:1", "4:3", "3:4"];
 }
 const ratioOptions = computed(() => getRatios(selectedModel.value));
 useModelForm(data, baseModel);
@@ -240,7 +243,7 @@ const hasSourceVideo = computed(() => refList.value.some(item => item.dataType =
 const matchingModes = computed(() => getMatchingModes(selectedModel.value));
 
 function getMatchingModes(choice?: NodeMediaModel) {
-  if (choice?.modelId === "vo-4-omni-v2v" && !hasSourceVideo.value) return [];
+  if (choice?.modelId === "veo-4-omni-v2v" && !hasSourceVideo.value) return [];
   return (choice?.mode ?? []).filter((mode) => {
     const { image, video, audio } = mediaCounts.value;
     if (Array.isArray(mode)) {
@@ -502,7 +505,7 @@ async function startGeneration() {
   if (data.value.cameraSettings && !isCameraSettings(data.value.cameraSettings)) throw new Error("摄影参数已失效，请重新选择相机参数后生成");
   const choice = selectedModel.value;
   if (!choice) throw new Error("请先选择视频模型");
-  if (choice.modelId === "vo-4-omni-v2v" && !hasSourceVideo.value) throw new Error("视频转视频至少需要连接一段源视频");
+  if (choice.modelId === "veo-4-omni-v2v" && !hasSourceVideo.value) throw new Error("视频转视频至少需要连接一段源视频");
   if (frameMode.value) {
     if (selectedMode.value === "startEndRequired" && mediaCounts.value.image < 2) throw new Error("首尾帧模式需要 2 张图片，请分别提供首帧和尾帧。");
   }
@@ -614,7 +617,7 @@ nodeTools.register({
     modelId: z.string().min(1).optional(),
     duration: z.number().positive().optional(),
     resolution: z.string().min(1).optional(),
-    ratio: z.union([z.literal("adaptive"), z.string().regex(/^[1-9]\d{0,3}:[1-9]\d{0,3}$/)]).optional(),
+    ratio: z.string().min(1).max(64).regex(/^[^\u0000-\u001f\u007f]+$/).optional(),
     mode: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
     generateAudio: z.boolean().optional(),
     other: z.record(z.string(), z.json()).optional(),

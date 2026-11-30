@@ -30,7 +30,6 @@ export default router.put("/", validateFields({ expectedKeyRevision: z.number().
     id: z.string().min(1).refine(value => value.toLowerCase() !== "toonflow", "toonflow 为账号供应商保留 ID"), label: z.string(),
   })).optional(),
   toonflowProvider: accountProviderSchema.nullable().optional(),
-  network: u.network.networkSchema.optional(),
   multiTenantEnabled: z.boolean().optional(),
   desktopAutoUpdate: z.boolean().optional(),
   desktopUpdateSource: z.enum(["official", "github", "custom"]).optional(),
@@ -48,7 +47,7 @@ export default router.put("/", validateFields({ expectedKeyRevision: z.number().
     res.set("X-Toonflow-Settings-Revision", String(saved.revision));
     return res.json(success({ multiTenantEnabled: true, aiModels: await u.ai.listAiModels() }, "设置已保存"));
   }
-  // ACT: 系统代理读取是异步的；串行保存完整快照，避免较早的请求覆盖较晚的配置。
+  // ACT: 串行保存完整快照，避免较早的请求覆盖较晚的配置。
   const saving = saveQueue.then(async () => {
     if (res.locals.multiTenantWeb === true && user?.role === "admin") {
       const previousSettings = u.conf.get("settings", {});

@@ -47,7 +47,14 @@ const activeKey = ref(entries.value[0]!.key);
 let activationRequest = 0;
 const instances = shallowReactive(new Map<string, CanvasInstance>());
 const activeInstance = computed(() => instances.get(activeKey.value));
+const assetsVisible = computed({
+  get: () => activeInstance.value?.assetsVisible ?? false,
+  set: (visible: boolean) => {
+    if (activeInstance.value) activeInstance.value.assetsVisible = visible;
+  },
+});
 const canvasId = computed(() => activeInstance.value?.canvasId ?? "");
+const canvasIds = computed(() => entries.value.map(entry => instances.get(entry.key)?.canvasId || entry.fileName).filter((id): id is string => !!id));
 const canvasReady = computed(() => activeInstance.value?.canvasReady ?? false);
 const canvasListReady = computed(() => activeInstance.value?.canvasListReady ?? false);
 const lifetime = new AbortController();
@@ -90,6 +97,8 @@ function canonicalCanvasPath(path: string) {
 }
 
 async function ensureCanvas(fileName: string, signal?: AbortSignal, activate = false) {
+  const directory = workspaceStore.project?.directory ?? "";
+  checkDirectory(directory);
   const callSignal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(120000), ...(signal ? [signal] : [])]);
   callSignal.throwIfAborted();
   const request = activate ? ++activationRequest : undefined;
@@ -99,8 +108,6 @@ async function ensureCanvas(fileName: string, signal?: AbortSignal, activate = f
   }
   fileName = canonicalCanvasPath(fileName);
   if (!canvases.value.some(canvas => canvas.id === fileName)) {
-    const directory = workspaceStore.project?.directory;
-    if (!directory) throw new Error("请先选择工作目录");
     const data = await useWorkspaceFiles(directory).readJson<{ toonflowCanvas?: boolean; nodes?: unknown[]; edges?: unknown[]; viewport?: { x: number; y: number; zoom: number } }>(fileName);
     checkDirectory(directory);
     callSignal.throwIfAborted();
@@ -109,6 +116,9 @@ async function ensureCanvas(fileName: string, signal?: AbortSignal, activate = f
     fileName = canonicalCanvasPath(fileName);
     if (!canvases.value.some(canvas => canvas.id === fileName)) canvases.value = [...canvases.value, { id: fileName, name: canvasName(fileName) }];
   }
+  checkDirectory(directory);
+  callSignal.throwIfAborted();
+  const previousKey = activeKey.value;
   let entry = entries.value.find(item => instances.get(item.key)?.canvasId === fileName || (!instances.get(item.key)?.canvasId && item.fileName === fileName));
   if (!entry) {
     // ACT: 已打开的画布保留至退出工作区，避免卸载后台节点任务；大量画布时可按任务引用回收空闲实例。
@@ -121,6 +131,7 @@ async function ensureCanvas(fileName: string, signal?: AbortSignal, activate = f
       const instance = instances.get(key);
       return instance?.canvasReady || instance?.loadError ? instance : undefined;
     }, callSignal);
+    checkDirectory(directory);
     if (panel.loadError) throw new Error(panel.loadError);
     callSignal.throwIfAborted();
     if (request !== undefined) {
@@ -131,7 +142,9 @@ async function ensureCanvas(fileName: string, signal?: AbortSignal, activate = f
     }
     return panel;
   } catch (error) {
-    if (!instances.get(key)?.canvasId) entries.value = entries.value.filter(item => item.key !== key);
+    if (activate && activeKey.value === key) activeKey.value = previousKey;
+    // 单次等待取消不卸载共享实例，其他 Agent/MCP 可能仍在等待同一画布加载。
+    if (!callSignal.aborted && !instances.get(key)?.canvasId) entries.value = entries.value.filter(item => item.key !== key);
     throw error;
   }
 }
@@ -217,13 +230,13 @@ async function readDocumentNodes(directory: string, options: DocumentNodeOptions
   })));
 }
 
-function resolveCanvasContext(fileName: string): CanvasContext | undefined {
-  fileName = canonicalCanvasPath(fileName);
-  return [...instances.values()].find(instance => instance.canvasId === fileName)?.getCanvasContext();
+async function resolveCanvasContext(fileName: string, signal?: AbortSignal): Promise<CanvasContext | undefined> {
+  if (fileActionBusy) throw new Error("工作区文件正在操作，请稍后重试");
+  return (await ensureCanvas(fileName, signal)).getCanvasContext();
 }
 
 function getCanvasContext() {
-  return props.active ? activeInstance.value?.getCanvasContext() : undefined;
+  return activeInstance.value?.getCanvasContext();
 }
 
 async function flushSave(action?: () => Promise<void>) {
@@ -422,7 +435,7 @@ const mentionSource: MentionCanvasSource = {
   },
 };
 
-defineExpose({ canvasId, canvasReady, canvasListReady, getCanvasContext, readDocumentNode, readDocumentNodes, focusDocumentNode, saveDocumentNode, mountDocumentNode, observeDocumentNode, resolveDocumentNodeFile, performFileAction, flushSave, cancelSave,
+defineExpose({ canvasId, canvasIds, canvasReady, canvasListReady, assetsVisible, getCanvasContext, resolveCanvasContext, readDocumentNode, readDocumentNodes, focusDocumentNode, saveDocumentNode, mountDocumentNode, observeDocumentNode, resolveDocumentNodeFile, performFileAction, flushSave, cancelSave,
   toggleWorkspaceTool: (tool: "nodes" | "history") => activeInstance.value?.toggleWorkspaceTool(tool),
   uploadFiles: (files: File[]) => activeInstance.value?.uploadFromPanel(files),
   addNodeAtPointer: () => activeInstance.value?.addNodeAtPointer(),

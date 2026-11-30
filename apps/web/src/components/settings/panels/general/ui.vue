@@ -38,7 +38,7 @@
         @click="captureThemeClickPoint"
         @change="(value) => changeTheme(String(value))">
         <el-radio v-for="item in themes" :key="item.value" :value="item.value" border>
-          <span class="themeLabel">
+          <span class="cardLabel">
             <component :is="item.icon" :size="22" />
             <strong>{{ item.label }}</strong>
             <small>{{ item.description }}</small>
@@ -140,6 +140,7 @@ import {
   IconMoon,
   IconDeviceDesktop,
   IconSunMoon,
+  IconLayoutGrid,
   IconPalette,
   IconSparkles,
   IconCheck,
@@ -272,7 +273,7 @@ function changeTheme(value: string) {
         }
       }
 
-      .themeLabel {
+      .cardLabel {
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -377,7 +378,7 @@ function changeTheme(value: string) {
   @media (max-width: 700px) {
     .settingSection .themeOptions {
       grid-template-columns: 1fr;
-      .themeLabel {
+      .cardLabel {
         flex-direction: row;
         align-items: center;
         flex-wrap: wrap;

@@ -1186,7 +1186,7 @@ async function generateCatalogVideo(context: Context, request: VideoRequest) {
   const mode = avatar ? "avatar" : request.mode === "text" ? "text-to-video" : frames.length === 2 ? "first-last" : frames.length === 1 || request.mode === "singleImage" ? "first-frame"
     : singleMagiReference ? "first-frame" : referenceMode ? operation : images.length || videos.length || audios.length ? "reference" : "text-to-video";
   const params: Record<string, unknown> = { prompt: request.prompt, count: 1 };
-  const defaultDuration = definition.id === "vo-4-omni" && mode === "first-last" ? "4" : fields.duration?.default;
+  const defaultDuration = definition.id === "veo-4-omni" && mode === "first-last" ? "4" : fields.duration?.default;
   for (const [key, field] of Object.entries(fields)) {
     if (field.type === "upload") continue;
     const common: Record<string, unknown> = { mode, duration: request.duration === undefined ? undefined : String(request.duration), resolution: request.resolution, aspect_ratio: request.ratio };
@@ -1214,7 +1214,7 @@ async function generateCatalogVideo(context: Context, request: VideoRequest) {
   }
   if (mode === "first-frame" && images.length !== 1 || mode === "first-last" && images.length !== 2) throw new Error("首帧模式需要一张图片，首尾帧模式需要两张图片");
   if (["edit", "extend"].includes(mode) && !videos.length) throw new Error("编辑或延长视频需要连接参考视频");
-  if (definition.id === "vo-4-omni-v2v" && !videos.length) throw new Error("视频转视频至少需要连接一段源视频");
+  if (definition.id === "veo-4-omni-v2v" && !videos.length) throw new Error("视频转视频至少需要连接一段源视频");
   if (mode === "avatar" && (images.length !== 1 || audios.length !== 1)) throw new Error("数字人口播需要一张人物图片和一段音频");
   const media = { images, videos, audios };
   for (const [key, items] of Object.entries(media)) {

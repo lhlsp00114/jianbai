@@ -4,7 +4,7 @@ import { mkdir, readFile, realpath, stat, unlink } from "@toonflow/file";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
-import type { Provider, ProviderTaskData } from "@toonflow/providers";
+import { getQuoteTotal, type Provider, type ProviderTaskData } from "@toonflow/providers";
 import type { GeneratedMedia, MediaGenerationRequest, MediaModel, MediaReference } from "@toonflow/tools-scaffold/runtime";
 import conf from "@/utils/conf";
 import { getJianbaiApiKey } from "@toonflow/providers/jianbai";
@@ -272,18 +272,21 @@ async function preparePriceRequest(directory: string | undefined, mediaType: "im
   }
 }
 
-export async function getMediaPrice(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal) {
+export async function getMediaPrice(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal, fresh = false, videoDurations?: number[]) {
   signal?.throwIfAborted();
   if (modelGateway.enabled()) {
     const quote = await modelGateway.quoteRequest(mediaType, request.providerId, request.modelId, request);
-    return { ...quote, price: `${quote.amount} ${quote.currency}`, tips: translateMessage("平台售价，按实际用量结算") };
+    return { ...quote, price: `${quote.amount} ${quote.currency}`, tips: translateMessage("平台售价，按实际用量结算"), totalAmount: getQuoteTotal(quote.amount) };
   }
   const providerId = preferredProviderId(request.providerId, request.modelId, mediaType);
   const { provider, request: upstreamRequest } = await configuredProvider({ ...request, providerId }, mediaType, signal, directory);
   if (!provider.getPrice) return null;
   const prepared = await preparePriceRequest(directory, mediaType, upstreamRequest, signal);
   signal?.throwIfAborted();
-  return getProviderPrice(provider, prepared);
+  // 参考视频提交前会被截取时，按截取后的时长估价，不超过文件实际时长。
+  if (prepared.type === "video" && videoDurations) prepared.videos = prepared.videos?.map((video, index) => videoDurations[index] === undefined ? video
+    : { ...video, duration: Math.min(video.duration ?? Infinity, videoDurations[index]) });
+  return getProviderPrice(provider, prepared, fresh);
 }
 
 export async function generateMedia(
@@ -403,11 +406,12 @@ async function executeMedia(
       const { bytes, mimeType, text } = content;
       signal?.throwIfAborted();
       const output = await resolveWorkspacePath(directory, outputDirectory, true);
-      const release = lockWorkspaceFiles([output.path]);
+      const file = join(outputDirectory, `${mediaType}${task ? `${task.taskId.replaceAll("-", "")}${index}` : crypto.randomUUID()}.${mediaExtensions[mimeType]}`);
+      const { path } = await resolveWorkspacePath(directory, file, true);
+      // 只锁本次写入的文件：同一节点的批量任务会同时写入同一输出目录，文件名已按任务区分；目录仍不能在写入期间被删改。
+      const release = lockWorkspaceFiles([path]);
       try {
         await mkdir(output.path, { recursive: true });
-        const file = join(outputDirectory, `${mediaType}${task ? `${task.taskId.replaceAll("-", "")}${index}` : crypto.randomUUID()}.${mediaExtensions[mimeType]}`);
-        const { path } = await resolveWorkspacePath(directory, file);
         const asset = assets[index]!;
         const outputFile = { path: relative(directory, path).replace(/\\/g, "/"), mimeType, mediaType, ...(text ? { text } : {}), ...("imageLayer" in asset && asset.imageLayer ? { imageLayer: asset.imageLayer } : {}) };
         if (task) {
