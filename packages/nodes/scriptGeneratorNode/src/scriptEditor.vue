@@ -32,9 +32,30 @@
             <el-input v-model="document.style" :maxlength="4000" placeholder="统一视觉风格，可留空" aria-label="统一视觉风格" :disabled="busy" />
           </el-collapse-item>
         </el-collapse>
-        <el-table :data="document.shots" rowKey="id" class="shotTable" height="100%" border :rowStyle="shotRowStyle" :emptyText="document.mode === 'manual' ? '点击下方添加镜头开始编写' : '可从生成设置拆解剧本，也可在下方手工添加镜头'">
+        <section v-if="qualityIssues.length" class="qualityPanel">
+          <header class="qualityHeader"><div><strong>脚本质量检查</strong><span>{{ qualityErrors }} 个必须修正，{{ qualityWarnings }} 个建议优化</span></div><el-button text size="small" @click="shotFilterMode = 'quality'">查看问题镜头</el-button></header>
+          <div class="qualityIssues"><button v-for="issue in visibleQualityIssues" :key="issue.message + (issue.shotId || '')" type="button" class="qualityIssue" @click="focusQualityIssue(issue)"><el-tag size="small" :type="issue.level === 'error' ? 'danger' : 'warning'">{{ issue.level === 'error' ? '必须' : '建议' }}</el-tag><span>{{ issue.message }}</span></button></div>
+          <p v-if="qualityIssues.length > visibleQualityIssues.length" class="qualityMore">还有 {{ qualityIssues.length - visibleQualityIssues.length }} 项问题，请先处理当前问题</p>
+        </section>
+        <div class="shotToolbar">
+          <el-input v-model="shotFilter" clearable class="shotSearch" placeholder="搜索镜头、场景、对白或资产" aria-label="搜索镜头" />
+          <el-select v-model="shotFilterMode" class="shotFilter" aria-label="筛选镜头">
+            <el-option value="all" label="全部镜头" />
+            <el-option value="uncomposed" label="待合成提示词" />
+            <el-option value="dialogue" label="有对白／旁白" />
+            <el-option value="quality" label="有质量问题" />
+          </el-select>
+          <el-radio-group v-model="shotView" class="shotView" size="small" aria-label="镜头视图">
+            <el-radio-button value="table">表格</el-radio-button>
+            <el-radio-button value="cards">卡片</el-radio-button>
+          </el-radio-group>
+          <span class="shotFilterSummary">显示 {{ filteredShots.length }} / {{ document.shots.length }}</span>
+        </div>
+        <el-table v-if="shotView === 'table'" :data="filteredShots" rowKey="id" class="shotTable" height="100%" border :rowStyle="shotRowStyle" :emptyText="document.mode === 'manual' ? '点击下方添加镜头开始编写' : '可从生成设置拆解剧本，也可在下方手工添加镜头'">
           <el-table-column type="index" label="镜号" width="56" fixed align="center" headerAlign="center" className="centeredColumn" />
           <el-table-column label="时长／秒" width="80" align="center" headerAlign="center" className="centeredColumn"><template #default="{ row }"><el-input-number v-model="row.duration" :valueOnClear="1" :min="1" :max="120" :precision="1" :controls="false" :disabled="busy" aria-label="镜头时长" /></template></el-table-column>
+          <el-table-column label="场景" minWidth="140"><template #default="{ row }"><el-input v-model="row.scene" :maxlength="500" :disabled="busy" placeholder="地点与空间" aria-label="镜头场景" /></template></el-table-column>
+          <el-table-column label="时间" minWidth="100"><template #default="{ row }"><el-input v-model="row.time" :maxlength="200" :disabled="busy" placeholder="白天／夜晚" aria-label="镜头时间" /></template></el-table-column>
           <el-table-column label="画面描述" minWidth="280"><template #default="{ row }"><el-popover popperClass="shotMentionPopover" :visible="editingTextCell === textCellKey(row as ScriptShot, 'description')" trigger="click" placement="bottom-start" :width="480" :showArrow="false" @update:visible="(visible: boolean) => setEditingTextCell(row as ScriptShot, 'description', visible)"><template #reference><button type="button" class="shotDescriptionCell" :disabled="busy" aria-label="编辑画面描述"><span v-for="(part, index) in textParts(row.description, row as ScriptShot)" :key="index" :class="part.asset ? 'assetMention' : undefined">{{ part.text }}</span><component :is="IconEdit" :size="14" /></button></template><div class="mentionEditor"><div :key="textCellKey(row as ScriptShot, 'description')" class="mentionEditorText" contenteditable="plaintext-only" role="textbox" aria-label="画面描述" aria-multiline="true" data-placeholder="编辑画面描述；关联资产前会显示@" v-if="editingTextCell === textCellKey(row as ScriptShot, 'description')" v-html="editingText?.html" @input="updateTextDraft($event, row as ScriptShot, 'description')" @keydown.esc.stop="setEditingTextCell(row as ScriptShot, 'description', false)"></div><template v-if="editingTextCell === textCellKey(row as ScriptShot, 'description')"><div v-if="document.assets.length" class="mentionAssets" role="group" aria-label="镜头关联资产"><span class="mentionAssetsLabel">关联资产</span><el-check-tag v-for="asset in document.assets" :key="asset.id" :checked="row.assetIds.includes(asset.id)" :disabled="busy" @change="toggleShotAsset(row as ScriptShot, asset.id)">{{ asset.name || '未命名资产' }}</el-check-tag></div><p v-else class="mentionAssetsHint">在“准备资产”步骤添加角色、场景或道具后，可在这里把它们关联到本镜头</p></template></div></el-popover></template></el-table-column>
           <el-table-column label="景别" minWidth="95" align="center" headerAlign="center" className="centeredColumn">
             <template #default="{ row }">
@@ -75,6 +96,17 @@
             </template>
           </el-table-column>
         </el-table>
+        <div v-else class="shotCards">
+          <article v-for="(shot, index) in filteredShots" :key="shot.id" class="shotCard">
+            <header class="shotCardHeader"><strong>镜头 {{ document.shots.indexOf(shot) + 1 }}</strong><span>{{ shot.duration }} 秒</span><el-tag v-if="shot.promptSource === shotSource(shot as ScriptShot, document.assets, document.style)" size="small" type="success">提示词已合成</el-tag><el-tag v-else size="small" type="warning">待合成</el-tag></header>
+            <div class="shotCardMeta"><span v-if="shot.scene">{{ shot.scene }}</span><span v-if="shot.time">{{ shot.time }}</span><span v-if="shot.shotSize">{{ shot.shotSize }}</span></div>
+            <p class="shotCardDescription">{{ shot.description || '暂无画面描述' }}</p>
+            <p v-if="shot.dialogue" class="shotCardDialogue">对白／旁白：{{ shot.dialogue }}</p>
+            <p v-if="shot.movement" class="shotCardMovement">运镜：{{ shot.movement }}</p>
+            <div class="shotCardFooter"><span>{{ assetsForShot(shot as ScriptShot).map(asset => asset.name || '未命名资产').join('、') || '未关联资产' }}</span><div class="shotCardActions"><el-button text size="small" :disabled="busy || shot.promptSource !== shotSource(shot as ScriptShot, document.assets, document.style)" @click="emit('media', 'image', [shot.id], false, startMedia)">图片{{ startMedia ? '生成' : '节点' }}</el-button><el-button text size="small" :disabled="busy || shot.promptSource !== shotSource(shot as ScriptShot, document.assets, document.style)" @click="emit('media', 'video', [shot.id], false, startMedia)">视频{{ startMedia ? '生成' : '节点' }}</el-button><el-button text size="small" :disabled="busy" @click="shotView = 'table'">编辑</el-button></div></div>
+          </article>
+          <p v-if="!filteredShots.length" class="shotCardsEmpty">没有符合当前筛选条件的镜头</p>
+        </div>
       </section>
       <section v-else-if="document.step === 1" class="assetSection">
         <div class="globalStyle"><el-tag size="small" effect="dark">全局风格</el-tag><el-input v-model="document.style" :maxlength="4000" placeholder="统一角色、场景与道具的画面风格" aria-label="资产全局视觉风格" :disabled="busy" /></div>
@@ -111,6 +143,12 @@
               <el-button v-if="row.videoNodeId" text @click="emit('focus', row.videoNodeId)">视频节点</el-button>
             </template>
           </el-table-column>
+          <el-table-column label="单镜头操作" width="150" align="center" headerAlign="center">
+            <template #default="{ row }">
+              <el-button text size="small" :disabled="busy || row.promptSource !== shotSource(row as ScriptShot, document.assets, document.style)" @click="emit('media', 'image', [row.id], false, startMedia)">图片{{ startMedia ? '生成' : '节点' }}</el-button>
+              <el-button text size="small" :disabled="busy || row.promptSource !== shotSource(row as ScriptShot, document.assets, document.style)" @click="emit('media', 'video', [row.id], false, startMedia)">视频{{ startMedia ? '生成' : '节点' }}</el-button>
+            </template>
+          </el-table-column>
         </el-table>
         <div class="generationSettings">
           <div class="mediaControls">
@@ -122,10 +160,11 @@
             <el-button :disabled="busy || !document.shots.length" @click="emit('media', 'video', chosenShotIds, false, startMedia)">{{ startMedia ? '批量生成视频片段' : '创建视频节点' }}</el-button>
           </div>
           <el-checkbox v-model="startMedia" :disabled="busy">同时启动生成（供应商计费）</el-checkbox>
-          <p class="muted">视频优先引用已完成的分镜图；无分镜图时沿用关联资产参考。模型不支持的时长或比例会提示修改，不静默替换。</p>
+          <p class="muted">视频优先引用已完成的分镜图；已绑定但未完成的分镜图会阻止创建视频。没有分镜图时才沿用关联资产参考。模型不支持的时长或比例会提示修改，不静默替换。</p>
         </div>
       </section>
       <section v-if="reports.length" class="operationReports" aria-label="生成节点操作结果">
+        <div class="operationReportSummary"><strong>本次处理 {{ reports.length }} 项</strong><span>成功 {{ reportSummary.success }}</span><span>跳过 {{ reportSummary.skipped }}</span><span v-if="reportSummary.failed" class="failedText">失败 {{ reportSummary.failed }}</span></div>
         <div v-for="report in reports" :key="report.id" :class="{ failed: report.failed }"><span>{{ report.label }}：{{ report.message }}</span><el-button v-if="report.nodeId" text @click="emit('focus', report.nodeId)">定位节点</el-button></div>
       </section>
       <el-collapse v-if="document.rawResponse && (error || generating)"><el-collapse-item :title="generating ? '查看模型实时返回' : '查看未应用的模型返回'"><pre class="rawResponse">{{ document.rawResponse }}</pre></el-collapse-item></el-collapse>
@@ -150,7 +189,7 @@
       <div v-if="editingAsset" class="assetEditPanel">
         <div class="assetEditField assetImageField"><span>{{ assetKindLabel(editingAsset.kind) }}形象</span><div class="drawerAssetImage"><scriptAssetPreview :asset="editingAsset" class="drawerAssetPreview" /><el-dropdown class="drawerAssetMenu" trigger="click" placement="bottom-end" :disabled="busy" @command="runEditingAssetCommand"><el-button :icon="IconDots" text title="资产操作" aria-label="资产操作" @click.stop /><template #dropdown><el-dropdown-menu><el-dropdown-item command="edit">编辑资产</el-dropdown-item><el-dropdown-item command="select">选择图片</el-dropdown-item><el-dropdown-item command="generate">AI生{{ assetKindLabel(editingAsset.kind) }}图</el-dropdown-item><el-dropdown-item v-if="editingAsset.imageNodeId || editingAsset.source" command="focus">跳转至节点</el-dropdown-item><el-dropdown-item v-if="editingAsset.imageNodeId || editingAsset.source" command="clear">清除图片</el-dropdown-item><el-dropdown-item command="save" :disabled="!editingAsset.imageNodeId && !editingAsset.source">保存到个人资产</el-dropdown-item><el-dropdown-item divided command="delete">删除资产</el-dropdown-item></el-dropdown-menu></template></el-dropdown></div></div>
         <label class="assetEditField assetNameField"><span>{{ assetKindLabel(editingAsset.kind) }}名称</span><el-input v-model="editingAsset.name" :maxlength="100" placeholder="素材名称" aria-label="资产名称" :disabled="busy" /></label>
-        <label class="assetEditField assetPromptField"><span>资产提示词</span><el-input v-model="editingAsset.description" type="textarea" :autosize="{ minRows: 8, maxRows: 18 }" :maxlength="4000" placeholder="外观、服装、空间、材质等视觉特征" aria-label="资产提示词" :disabled="busy" /></label>
+        <label class="assetEditField assetPromptField"><span>一致性锚点</span><el-input v-model="editingAsset.description" type="textarea" :autosize="{ minRows: 8, maxRows: 18 }" :maxlength="4000" placeholder="角色写清脸部、发型、服装、体型；场景写清空间、材质、色调；道具写清形状、材质、颜色和细节" aria-label="资产一致性锚点" :disabled="busy" /></label>
       </div>
     </el-drawer>
     <el-dialog v-model="batchGenerationDialogVisible" title="一键生成所有资产" width="min(820px, calc(100vw - 32px))" appendToBody :closeOnClickModal="false" destroyOnClose>
@@ -182,10 +221,14 @@ import { findNodeModel, getNodeModelKey, type NodeMediaModel } from "@toonflow/n
 import providerModelSelect from "@toonflow/node-shared/providerModelSelect";
 import imageGenerationSettings from "@toonflow/node-shared/imageGenerationSettings";
 import scriptAssetPreview from "./scriptAssetPreview.vue";
-import { assetImage, assetKinds, createShot, shotSource, type AssetReference, type MediaKind, type ScriptDocument, type ScriptAsset, type ScriptShot } from "./scriptData";
+import { assetImage, assetKinds, createShot, inspectScript, shotSource, type AssetReference, type MediaKind, type ScriptDocument, type ScriptAsset, type ScriptQualityIssue, type ScriptShot } from "./scriptData";
 import type { MediaReport } from "./scriptMedia";
 type ImageGenerationConfig = { model: string; size: string; ratio: string; other: Record<string, unknown>; prompt: string };
 const props = defineProps<{ busy: boolean; generating: boolean; error: string; progress: string; imageModels: NodeMediaModel[]; videoModels: NodeMediaModel[]; reports: MediaReport[]; selectAssetImage: () => Promise<AssetReference | undefined> }>();
+const reportSummary = computed(() => props.reports.reduce((summary, report) => {
+  summary[report.status] += 1;
+  return summary;
+}, { success: 0, skipped: 0, failed: 0 }));
 const document = defineModel<ScriptDocument>({ required: true });
 const emit = defineEmits<{ close: []; generate: []; compose: [ids: string[]]; cancel: []; focus: [id?: string]; loadModels: []; saveAsset: [id: string]; media: [kind: MediaKind, ids: string[], assetsOnly: boolean, start: boolean, config?: ImageGenerationConfig] }>();
 const steps = ["确认镜头", "准备资产", "合成提示词"];
@@ -215,7 +258,33 @@ watch([() => props.imageModels, generationDialogVisible, batchGenerationDialogVi
   if (model) generation.value.model = getNodeModelKey(model);
 });
 const sourceOpen = ref<string[]>([]);
+const shotView = ref<"table" | "cards">("table");
+const shotFilter = ref("");
+const shotFilterMode = ref<"all" | "uncomposed" | "dialogue" | "quality">("all");
+const qualityIssues = computed<ScriptQualityIssue[]>(() => [
+  ...inspectScript(document.value),
+  ...document.value.assets.filter(asset => asset.name.trim() && asset.description.trim() && !assetReady(asset)).map(asset => ({ level: "warning" as const, message: `资产“${asset.name.trim()}”还没有可用参考图` })),
+]);
+const qualityErrors = computed(() => qualityIssues.value.filter(issue => issue.level === "error").length);
+const qualityWarnings = computed(() => qualityIssues.value.filter(issue => issue.level === "warning").length);
+const visibleQualityIssues = computed(() => qualityIssues.value.slice(0, 6));
 const selectedShotIds = ref<string[]>([]);
+const filteredShots = computed(() => {
+  const keyword = shotFilter.value.trim().toLowerCase();
+  return document.value.shots.filter(shot => {
+    if (shotFilterMode.value === "uncomposed" && shot.promptSource === shotSource(shot, document.value.assets, document.value.style)) return false;
+    if (shotFilterMode.value === "dialogue" && !shot.dialogue.trim()) return false;
+    if (shotFilterMode.value === "quality" && !qualityIssues.value.some(issue => issue.shotId === shot.id)) return false;
+    if (!keyword) return true;
+    const assetText = assetsForShot(shot).map(asset => asset.name + " " + asset.description).join(" ");
+    return [shot.scene, shot.time, shot.description, shot.shotSize, shot.lighting, shot.dialogue, shot.sound, shot.movement, assetText].join(" ").toLowerCase().includes(keyword);
+  });
+});
+function focusQualityIssue(issue: ScriptQualityIssue) {
+  if (!issue.shotId) return;
+  shotFilterMode.value = "quality";
+  shotFilter.value = "";
+}
 const chosenShotIds = computed(() => {
   const selected = selectedShotIds.value.filter(id => document.value.shots.some(shot => shot.id === id));
   return selected.length ? selected : document.value.shots.map(shot => shot.id);
@@ -484,7 +553,13 @@ function goToStep(step: number) {
       .sourcePanelTitle { display: flex; align-items: center; gap: 16px; small { font-size: 11px; color: var(--el-text-color-secondary); } }
       .el-textarea { margin: 12px 0; } .sourceControls { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin: 10px 0; label { display: flex; align-items: center; gap: 8px; font-size: 12px; } .el-select { width: 100px; } }
     }
-    .shotTable { flex: 1; min-height: 170px; width: 100%; --el-table-border-color: var(--el-border-color); --el-table-header-bg-color: var(--el-fill-color-light); --el-table-bg-color: var(--el-bg-color-overlay); --el-table-tr-bg-color: var(--el-bg-color-overlay);
+    .qualityPanel { flex-shrink: 0; margin: 0 16px 10px; padding: 10px 12px; border: 1px solid var(--el-color-warning-light-5); border-radius: 6px; background: var(--el-color-warning-light-9); }
+    .qualityHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; strong { margin-right: 10px; font-size: 12px; } span { color: var(--el-text-color-secondary); font-size: 11px; } }
+    .qualityIssues { display: grid; gap: 5px; margin-top: 8px; }
+    .qualityIssue { display: flex; align-items: center; gap: 8px; padding: 3px 0; border: 0; background: transparent; color: var(--el-text-color-primary); font: inherit; font-size: 11px; text-align: left; cursor: pointer; &:hover { color: var(--el-color-primary); } }
+    .qualityMore { margin: 7px 0 0; color: var(--el-text-color-secondary); font-size: 11px; }
+     .shotToolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--el-border-color-lighter); border-bottom: 1px solid var(--el-border-color-lighter); background: var(--el-bg-color-overlay); .shotSearch { width: min(280px, 100%); } .shotFilter { width: 150px; } .shotView { margin-left: auto; } .shotFilterSummary { color: var(--el-text-color-secondary); font-size: 11px; white-space: nowrap; } }
+     .shotTable { flex: 1; min-height: 170px; width: 100%; --el-table-border-color: var(--el-border-color); --el-table-header-bg-color: var(--el-fill-color-light); --el-table-bg-color: var(--el-bg-color-overlay); --el-table-tr-bg-color: var(--el-bg-color-overlay);
       :deep(.el-table__header th) { height: 44px; color: var(--el-text-color-secondary); font-size: 12px; font-weight: 400; }
       :deep(.el-table__body td) { padding: 6px 0; vertical-align: top; } :deep(.el-table__empty-block) { min-height: 100%; }
       :deep(.el-table__body td.centeredColumn) { vertical-align: middle; }
@@ -499,6 +574,15 @@ function goToStep(step: number) {
       .shotDescriptionCell { position: relative; padding-right: 26px; .tabler-icon { position: absolute; top: 5px; right: 5px; color: var(--el-text-color-secondary); } }
       .finalPromptCell { max-height: 64px; overflow: hidden; color: var(--el-text-color-secondary); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
     }
+     .shotCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); align-content: start; gap: 12px; flex: 1; min-height: 170px; padding: 14px 16px 20px; overflow: auto; }
+     .shotCard { display: grid; gap: 9px; min-width: 0; padding: 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-bg-color); }
+     .shotCardHeader, .shotCardFooter, .shotCardMeta { display: flex; align-items: center; gap: 8px; min-width: 0; }
+     .shotCardHeader { color: var(--el-text-color-secondary); font-size: 12px; strong { color: var(--el-text-color-primary); font-size: 13px; font-weight: 600; } .el-tag { margin-left: auto; } }
+     .shotCardMeta { flex-wrap: wrap; color: var(--el-color-primary); font-size: 11px; span { padding: 3px 7px; border-radius: 4px; background: var(--el-color-primary-light-9); } }
+     .shotCardDescription, .shotCardDialogue, .shotCardMovement { margin: 0; color: var(--el-text-color-primary); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+     .shotCardDialogue, .shotCardMovement { color: var(--el-text-color-secondary); }
+     .shotCardFooter { padding-top: 8px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-secondary); font-size: 11px; span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .shotCardActions { display: flex; flex-shrink: 0; gap: 2px; } .el-button { padding: 3px 4px; } }
+     .shotCardsEmpty { grid-column: 1 / -1; margin: 20px; color: var(--el-text-color-secondary); text-align: center; }
     .sectionTools { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin: 12px 0; }
     .assetSection { width: 100%; padding: 16px 18px 24px; }
     .globalStyle { display: flex; align-items: flex-start; gap: 12px; max-width: 1100px; margin: 0 0 22px; .el-tag { flex-shrink: 0; margin-top: 5px; color: var(--el-color-primary-light-3); border: 0; background: var(--el-color-primary-dark-9); } .el-input :deep(.el-input__wrapper) { box-shadow: none; background: transparent; } }
@@ -510,7 +594,7 @@ function goToStep(step: number) {
     .mediaControls { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin-top: 16px; }
     .generationSettings { margin-top: 16px; border-top: 1px solid var(--el-border-color-lighter); .el-checkbox { margin-top: 12px; } }
     .shotDescription { max-height: 160px; overflow: auto; white-space: pre-wrap; line-height: 1.6; }
-    .operationReports { padding: 16px; margin: 16px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; div { display: flex; align-items: center; gap: 12px; } .failed { color: var(--el-color-danger); } }
+    .operationReports { padding: 16px; margin: 16px; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; div { display: flex; align-items: center; gap: 12px; } .failed, .failedText { color: var(--el-color-danger); } .operationReportSummary { margin-bottom: 8px; color: var(--el-text-color-secondary); font-size: 12px; strong { color: var(--el-text-color-primary); } } }
     .rawResponse { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
   }
   .editorFooter { display: flex; align-items: center; flex-shrink: 0; gap: 12px; min-height: 56px; margin: 0 20px 14px; padding: 8px 16px; border: 1px solid var(--el-border-color); border-radius: 0 0 8px 8px; background: var(--el-bg-color-overlay);

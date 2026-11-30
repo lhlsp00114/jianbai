@@ -10,13 +10,13 @@
       </template>
       <el-form class="modelOptions" labelPosition="top" @submit.prevent>
         <el-form-item label="模型">
-          <el-select :modelValue="selected ? modelValue : ''" filterable :disabled="disabled" :teleported="false" :loading="loading" placeholder="选择模型" aria-label="选择模型" :noDataText="loading ? '读取模型…' : '请先在 Toonflow 设置中添加文本模型'" @update:modelValue="select">
+          <modelSelect :modelValue="selected ? modelValue : ''" filterable :disabled="disabled" :teleported="false" :loading="loading" placeholder="选择模型" aria-label="选择模型" :noDataText="loading ? '读取模型…' : '请先在 Toonflow 设置中添加文本模型'" @update:modelValue="select">
             <el-option-group v-for="group in groups" :key="group.id" :label="group.label">
               <el-option v-for="model in group.models" :key="model.key" :label="model.label" :value="model.key">
                 <modelLabel :label="model.label" :providerId="model.providerId" :modelId="model.modelId" />
               </el-option>
             </el-option-group>
-          </el-select>
+          </modelSelect>
         </el-form-item>
         <el-form-item v-if="levels.length" label="思考强度">
           <div class="reasoningGrid" role="radiogroup" aria-label="思考强度" :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }">
@@ -34,9 +34,10 @@
 
 <script setup lang="ts">
 import { computed, ref, useId, watch } from "vue";
-import { ElButton, ElForm, ElFormItem, ElOption, ElOptionGroup, ElPopover, ElSelect } from "element-plus";
+import { ElButton, ElForm, ElFormItem, ElOption, ElOptionGroup, ElPopover } from "element-plus";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import modelLabel from "@toonflow/node-shared/modelLabel";
+import modelSelect from "@toonflow/node-shared/modelSelect";
 import type { ThinkingLevel } from "../singleAgent";
 
 /**

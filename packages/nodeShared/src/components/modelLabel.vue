@@ -2,7 +2,7 @@
   <span class="modelLabel">
     <modelIcon v-if="modelId && modelIcon" :model="modelId" aria-hidden="true" />
     <span class="labelText">{{ label }}</span>
-    <el-tag v-if="providerId === 'tokenGo'" class="officialTag" type="info" size="small" effect="plain">官方</el-tag>
+    <el-tag v-if="providerId === 'tokenGo' || providerLabel" class="officialTag" type="info" size="small" effect="plain">{{ providerId === 'tokenGo' ? '官方' : providerLabel }}</el-tag>
   </span>
 </template>
 
@@ -10,7 +10,7 @@
 import { ElTag } from "element-plus";
 import * as modelIcons from "@toonflow/model-icons";
 
-defineProps<{ label: string; providerId?: string; modelId?: string }>();
+defineProps<{ label: string; providerId?: string; providerLabel?: string; modelId?: string }>();
 // ACT: 旧宿主缺少图标模块时保留文字标签，不让装饰图标阻断节点运行。
 const modelIcon = modelIcons?.modelIcon;
 </script>

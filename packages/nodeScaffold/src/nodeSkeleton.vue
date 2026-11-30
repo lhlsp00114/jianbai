@@ -29,7 +29,7 @@
       </template>
     </el-dropdown>
     <div
-      v-if="!readOnly && (documentTarget || topVisible)"
+      v-if="!readOnly && (documentTarget || (topVisible && !userSelectionActive))"
       v-show="documentTarget || slotsVisible"
       class="floatingSlot topSlot nodrag nopan nowheel"
       :style="{ width: typeof topWidth === 'number' ? `${topWidth}px` : topWidth }"
@@ -68,7 +68,7 @@
       </slot>
     </div>
     <div
-      v-if="!readOnly && $slots.bottom && (documentTarget || bottomVisible)"
+      v-if="!readOnly && $slots.bottom && (documentTarget || (bottomVisible && !userSelectionActive))"
       v-show="documentTarget || slotsVisible"
       class="floatingSlot bottomSlot nodrag nopan nowheel"
       :style="{ width: typeof bottomWidth === 'number' ? `${bottomWidth}px` : bottomWidth }"
@@ -292,6 +292,7 @@ const {
   toObject,
   getNodes,
   getSelectedNodes,
+  userSelectionActive,
   findNode,
   addSelectedNodes,
   removeSelectedElements,

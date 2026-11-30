@@ -1,3 +1,4 @@
+import { mediaKeyGroups, includesGroupModel, preferredProviderId } from "@/utils/media/keyGroups";
 import { t, translateMessage } from "@/lib/i18n";
 import { mkdir, readFile, realpath, stat, unlink } from "@toonflow/file";
 import { join, relative } from "node:path";
@@ -68,10 +69,12 @@ export async function listMediaModels(): Promise<MediaModel[]> {
   const installedProviders = await listMediaProviders();
   installedProviders.sort((left, right) => Number(right.id === "tokenGo") - Number(left.id === "tokenGo"));
   // ACT: 模型能力以已安装源码为准，读取目录不请求在线预设；旧源码需更新后才能获得新增能力。
-  return installedProviders.filter(provider => provider.id.toLowerCase() !== "toonflow").flatMap(provider => provider.models.flatMap(model => {
+  const groups = mediaKeyGroups();
+  const baseModels = installedProviders.filter(provider => provider.id.toLowerCase() !== "toonflow").flatMap(provider => provider.models.flatMap(model => {
     if (model.type !== "image" && model.type !== "video" && model.type !== "audio") return [];
     return [{
       providerId: provider.id, providerLabel: provider.label, modelId: model.id, label: model.label, type: model.type,
+      legacyProviderIds: groups.filter(group => group.providerId === provider.id).map(group => group.id),
       supportsPrice: "supportsPrice" in provider && provider.supportsPrice === true,
       rules: model.rules,
       mode: model.mode, durationResolutionMap: model.durationResolutionMap, audio: model.audio,
@@ -91,6 +94,7 @@ export async function listMediaModels(): Promise<MediaModel[]> {
       } : {}),
     } as MediaModel];
   }));
+  return baseModels;
 }
 
 export async function readReference(cwd: string, reference: MediaReference, mediaType: string, signal?: AbortSignal): Promise<Extract<MediaInput, { type: "base64" }>> {
@@ -197,7 +201,7 @@ function resumableAssets(assets: MediaAsset[], mediaType: "image" | "video" | "a
 async function prepareRequest<T>(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest,
   read: (cwd: string, reference: MediaReference, type: string, signal?: AbortSignal) => Promise<T>, signal?: AbortSignal) {
   // ACT: 仅向已适配引用映射的内置供应商传递，其他第三方适配器仍接收原有公共参数。
-  const referenceOrder = mediaType === "video" && ["tokenGo", "toonflow", "apiMart", "metaso", "compshare"].includes(request.providerId) ? request.referenceOrder : undefined;
+  const referenceOrder = mediaType === "video" && ["tokenGo", "toonflow", "apiMart", "metaso", "compshare", "kunrou"].includes(request.providerId) ? request.referenceOrder : undefined;
   if (referenceOrder) {
     const media = { image: request.images, video: request.videos, audio: request.audios };
     for (const [index, reference] of referenceOrder.entries()) {
@@ -241,13 +245,16 @@ async function configuredProvider(request: MediaGenerationRequest, mediaType: "i
     const provider = await loadMediaProviderSource(upstream.source, upstream.config, signal, undefined, directory, saveTaskData, upstream.cloud);
     return { provider, request: { ...request, providerId: provider.id, modelId: upstream.upstreamModelId } };
   }
-  const info = await getMediaProvider(request.providerId);
+  const group = mediaKeyGroups().find(item => item.id === request.providerId);
+  if (group && (!group.apiKey || !resume && (!group.enabled || !includesGroupModel(group, request.modelId, mediaType)))) invalid("此密钥或模型已隐藏，请重新选择");
+  const info = await getMediaProvider(group?.providerId ?? request.providerId);
   if (!resume && !info.models.some(model => model.id === request.modelId && model.type === mediaType)) invalid("所选媒体模型不存在或类型不匹配，请重新选择");
   const configurations = record(conf.get("settings", {}).mediaProviderConfigs);
-  const config = record(configurations[info.id]);
+  const config = { ...record(configurations[info.id]) };
+  if (group) config.apiKey = group.apiKey;
   if (info.id === "tokenGo") config.apiKey = getJianbaiApiKey(conf.get("settings", {}));
   const provider = await loadMediaProviderSource(info.source, config, signal, undefined, directory, saveTaskData);
-  return { provider, request };
+  return { provider, request: group ? { ...request, providerId: info.id } : request };
 }
 
 async function preparePriceRequest(directory: string | undefined, mediaType: "image" | "video" | "audio", request: MediaGenerationRequest, signal?: AbortSignal) {
@@ -271,9 +278,10 @@ export async function getMediaPrice(directory: string | undefined, mediaType: "i
     const quote = await modelGateway.quoteRequest(mediaType, request.providerId, request.modelId, request);
     return { ...quote, price: `${quote.amount} ${quote.currency}`, tips: translateMessage("平台售价，按实际用量结算") };
   }
-  const { provider } = await configuredProvider(request, mediaType, signal, directory);
+  const providerId = preferredProviderId(request.providerId, request.modelId, mediaType);
+  const { provider, request: upstreamRequest } = await configuredProvider({ ...request, providerId }, mediaType, signal, directory);
   if (!provider.getPrice) return null;
-  const prepared = await preparePriceRequest(directory, mediaType, request, signal);
+  const prepared = await preparePriceRequest(directory, mediaType, upstreamRequest, signal);
   signal?.throwIfAborted();
   return getProviderPrice(provider, prepared);
 }
@@ -286,6 +294,7 @@ export async function generateMedia(
   task?: MediaGenerationTask,
 ): Promise<GeneratedMedia[]> {
   requireGenerationMode(task);
+  if (!task) request = { ...request, providerId: preferredProviderId(request.providerId, request.modelId, mediaType) };
   const checkpoint = task?.checkpoint;
   let submitted = task?.resume === true || !!checkpoint?.providerData || checkpoint?.assetCount !== undefined || !!checkpoint?.files?.length;
   try {
@@ -308,7 +317,7 @@ async function executeMedia(
   markSubmitted: () => void,
 ): Promise<GeneratedMedia[]> {
   signal?.throwIfAborted();
-  if (mediaType !== "audio" && !request.prompt.trim()) invalid("请输入生成提示词");
+  if (mediaType === "image" && !request.prompt.trim()) invalid("请输入生成提示词");
   const modelRouteCipher = task?.modelRouteCipher;
   const directory = await realpath(cwd);
   const outputDirectory = request.outputDirectory ?? "assets/generated";
@@ -352,7 +361,9 @@ async function executeMedia(
         task ? data => task.save({ providerData: data }) : undefined, false, modelRouteCipher);
       const generate = mediaType === "image" ? provider.generateImage : mediaType === "video" ? provider.generateVideo : provider.generateAudio;
       if (typeof generate !== "function") invalid(t`此供应商不支持${translateMessage({ image: "图片", video: "视频", audio: "音频" }[mediaType])}生成`);
-      if (mediaType === "audio" && !upstreamRequest.prompt.trim() && !provider.models.find(model => model.id === upstreamRequest.modelId)?.promptOptional) invalid("请输入音频生成文本");
+      if (mediaType !== "image" && !upstreamRequest.prompt.trim() && !provider.models.find(model => model.id === upstreamRequest.modelId)?.promptOptional) {
+        invalid(mediaType === "audio" ? "请输入音频生成文本" : "请输入生成提示词");
+      }
       const rules = Array.isArray(provider.rules) ? provider.rules : [];
       if (provider.id !== "toonflow" && rules.some(rule => rule.field === "apiKey")
         && (typeof provider.config.apiKey !== "string" || !provider.config.apiKey.trim())) invalid("请先在媒体模型设置中配置供应商 API Key");

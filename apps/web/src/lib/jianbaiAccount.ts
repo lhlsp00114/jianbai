@@ -16,6 +16,28 @@ export type JianbaiUsage = {
 
 export { jianbaiRoutes, type JianbaiRouteId } from "@toonflow/providers/jianbai";
 export const jianbaiRouteConfig = computed(() => getJianbaiRoutes(settings.value));
+
+export function removeJianbaiRouteKey(routeId: JianbaiRouteId, expectedKey: string) {
+  return saveSettings(currentSettings => {
+    if (multiTenantEnabled.value) throw new Error("当前模式不支持配置个人密钥");
+    const { activeRoute, routeKeys } = getJianbaiRoutes(currentSettings);
+    if (!routeKeys[routeId]) return;
+    if (routeKeys[routeId] !== expectedKey) throw new Error("线路密钥已变更，请重新确认");
+
+    const remainingKeys: Partial<Record<JianbaiRouteId, string>> = { ...routeKeys };
+    delete remainingKeys[routeId];
+    const configs = currentSettings.mediaProviderConfigs as Record<string, Record<string, unknown>> | undefined;
+    const mediaConfig = { ...configs?.[jianbaiId], routeKeys: remainingKeys, activeRoute };
+    const patch: Record<string, unknown> = { mediaProviderConfigs: { ...configs, [jianbaiId]: mediaConfig } };
+    if (routeId === activeRoute) {
+      Object.assign(mediaConfig, { apiKey: "" });
+      const providers: CustomProvider[] = Array.isArray(currentSettings.customProviders) ? currentSettings.customProviders : [];
+      patch.customProviders = providers.filter(item => item.id !== jianbaiId);
+    }
+    return patch;
+  });
+}
+
 export async function saveJianbaiRoute(routeId: JianbaiRouteId, apiKey: string, activate = false) {
   if (multiTenantEnabled.value) throw new Error("当前模式不支持配置个人密钥");
   const key = apiKey.trim().replace(/^Bearer\s+/i, "").trim();

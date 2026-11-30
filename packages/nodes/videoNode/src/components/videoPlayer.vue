@@ -1,5 +1,5 @@
 <template>
-  <div class="videoPlayer" :class="{ controlsVisible }" :aria-busy="preparingPreview" title="双击全屏预览" @pointermove="revealControls" @pointerleave="hideControls" @dblclick.stop.prevent="!fullscreen && enterFullscreen()">
+  <div class="videoPlayer" :class="{ controlsVisible }" :aria-busy="preparingPreview" :title="openPreview ? '双击放大预览' : '双击全屏预览'" @pointermove="revealControls" @pointerleave="hideControls" @dblclick.stop.prevent="!fullscreen && (openPreview ?? enterFullscreen)()">
     <video
       ref="video"
       class="videoPreview"
@@ -75,7 +75,7 @@ import { useNodeFiles } from "@toonflow/nodes-scaffold/workspaceFiles";
 import { useMediaPreview } from "@toonflow/node-shared/mediaPreview";
 import { getMediaPreviewSize } from "@toonflow/node-shared/mediaPreviewSize";
 
-const { src, label = "节点视频", readOnly = false } = defineProps<{ src: string; label?: string; readOnly?: boolean }>();
+const { src, label = "节点视频", readOnly = false, openPreview } = defineProps<{ src: string; label?: string; readOnly?: boolean; openPreview?: () => void }>();
 const emit = defineEmits<{ loadedmetadata: [event: Event] }>();
 const video = ref<HTMLVideoElement>();
 const fullscreen = ref(false);

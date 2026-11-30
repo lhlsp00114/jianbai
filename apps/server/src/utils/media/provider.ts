@@ -367,6 +367,14 @@ function parseProvider(source: string, accountLanguage = false) {
   const version = value("version");
   const readme = value("readme");
   const modelsUrl = value("modelsUrl");
+  const modelPatterns = z.array(z.object({
+    pattern: z.string().min(1).max(200).refine(pattern => {
+      try { new RegExp(pattern, "i"); return true; }
+      catch { return false; }
+    }),
+    defaults: mediaModelsSchema.element.omit({ id: true, label: true }),
+  })).max(20).safeParse(value("modelPatterns") ?? []);
+  if (!modelPatterns.success) invalid("供应商 modelPatterns 配置无效");
   if (accountLanguage) {
     if (id !== "Toonflow") invalid("账号文本供应商 ID 必须为 Toonflow");
   } else if (!providerIdSchema.safeParse(id).success) invalid("供应商 ID 必须为小驼峰文件名");
@@ -382,14 +390,14 @@ function parseProvider(source: string, accountLanguage = false) {
   if (!models.success) invalid(models.error.issues.map(issue => translateMessage(issue.message)).join("; "));
   const rules = providerRulesSchema.safeParse(value("rules") ?? []);
   if (!rules.success) invalid("供应商 rules 必须为表单配置对象数组");
-  return { object, value, modelProperty: entries.get("models"), id: id as string, label, icon, version: version?.trim(), readme, modelsUrl: modelsUrl as string | undefined, rules: rules.data, models: models.data,
+  return { object, value, modelProperty: entries.get("models"), id: id as string, label, icon, version: version?.trim(), readme, modelsUrl: modelsUrl as string | undefined, modelPatterns: modelPatterns.data, rules: rules.data, models: models.data,
     supportsPrice: entries.has("getPrice"), supportsBalance: entries.has("getBalance"), terminal: usesTerminal(module.program) };
 }
 
 function metadata(fileName: string, source: string) {
-  const { id, label, icon, version, readme, modelsUrl, rules, models, supportsPrice, supportsBalance, terminal } = parseProvider(source);
+  const { id, label, icon, version, readme, modelsUrl, modelPatterns, rules, models, supportsPrice, supportsBalance, terminal } = parseProvider(source);
   if (fileName !== `${id}.ts`) invalid("供应商 ID 与文件名不一致");
-  return { fileName, id, label, icon, version, readme, modelsUrl, rules, models,
+  return { fileName, id, label, icon, version, readme, modelsUrl, modelPatterns, rules, models,
     supportsPrice, supportsBalance: supportsBalance || id === "tokenGo", terminal, revision: createHash("sha256").update(source).digest("hex"), loadError: "" };
 }
 
@@ -612,18 +620,22 @@ export async function refreshMediaProviderModels(fileName: string, revision: str
   })).max(2000) }).parse(await response.json());
   if (!result.data.length) throw new Error("未获取到媒体模型，保留原有列表");
   const requestedType = z.enum(["text", "image", "video", "audio"]).safeParse(modelsUrl.searchParams.get("type"));
-  const models = result.data.map(({ modelInfo, ...model }) => {
+  const modelPatterns = provider.modelPatterns.map(({ pattern, defaults }) => ({ pattern: new RegExp(pattern, "i"), defaults }));
+  const models = result.data.flatMap(({ modelInfo, ...model }) => {
     const id = model.id.trim();
     const previous = provider.models.find(item => item.id === id);
-    const type = model.type ?? (requestedType.success ? requestedType.data : previous?.type);
+    const defaults = modelPatterns.find(({ pattern }) => pattern.test(id))?.defaults;
+    if (modelPatterns.length && !previous && !defaults) return [];
+    const type = model.type ?? (requestedType.success ? requestedType.data : previous?.type ?? defaults?.type);
     if (!type) invalid(t`模型 ${id} 缺少 type，请在返回数据或 modelsUrl 的 type 参数中指定`);
     if (requestedType.success && type !== requestedType.data) invalid(t`模型 ${id} 的 type 与请求类型不一致`);
     // ACT: modelInfo 覆盖已有能力；缺省字段沿用同名配置，新模型不猜测生成能力。
-    const merged = { ...previous, ...model, ...modelInfo, id, label: model.label ?? previous?.label
+    const merged = { ...defaults, ...previous, ...model, ...modelInfo, id, label: model.label ?? previous?.label
       ?? (typeof model.display_name === "string" ? model.display_name : typeof model.displayName === "string" ? model.displayName : id), type };
     Reflect.deleteProperty(merged, "modelInfo");
     return merged;
   });
+  if (!models.length) throw new Error("模型列表中没有匹配的媒体模型，保留原有列表");
   const types = new Set(models.map(model => model.type));
   return saveMediaProvider(fileName, [...provider.models.filter(model => !types.has(model.type)), ...models], provider.revision, apiKey);
 }

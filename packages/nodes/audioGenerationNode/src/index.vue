@@ -29,11 +29,11 @@
       <div v-if="actions?.mode === 'speed'" ref="speedTarget" />
       <el-card v-else class="promptCard" :class="{ hasPrompt: taskPresentation.prompt }" shadow="never" :bodyStyle="{ padding: '18px 20px 14px' }">
         <referenceItem v-if="refList.length" v-model="refList" :inactiveIndices="inactiveReferenceIndices" @preview="setReferencePreview" @remove="removeReference" />
-        <el-button v-if="selectedModel && referenceLimit > 0" class="referenceButton" text size="small" :disabled="busy" @click="selectAssetReference().catch(error => showNodeError(error, '添加音频参考失败'))">添加参考素材</el-button>
+        <el-button v-if="selectedModel && (referenceLimit > 0 || imageReferenceLimit > 0)" class="referenceButton" text size="small" :disabled="busy" @click="selectAssetReference().catch(error => showNodeError(error, '添加参考素材失败'))">添加参考素材</el-button>
         <audioParameters v-model="data.other" :model="selectedModel" section="content" :disabled="busy" />
         <div v-if="taskPresentation.prompt" :class="{ musicStyle: compactMusicPrompt }" :role="compactMusicPrompt ? 'group' : undefined" :aria-label="compactMusicPrompt ? '风格' : undefined">
           <div v-if="compactMusicPrompt" class="musicStyleLabel">风格</div>
-          <promptInput v-model="data.promptModel" v-model:text="data.prompt" :references="activeReferenceMentions" :materials="activeMaterialMentions" :selectMaterial="selectMaterialReference" :selectAsset="referenceLimit > 0 ? selectAssetReference : undefined" :placeholder="taskPresentation.placeholder" :compact="compactMusicPrompt" :expandable="!compactMusicPrompt" />
+          <promptInput v-model="data.promptModel" v-model:text="data.prompt" :references="activeReferenceMentions" :materials="activeMaterialMentions" :selectMaterial="selectMaterialReference" :selectAsset="referenceLimit > 0 || imageReferenceLimit > 0 ? selectAssetReference : undefined" :placeholder="taskPresentation.placeholder" :compact="compactMusicPrompt" :expandable="!compactMusicPrompt" />
         </div>
         <audioParameters v-if="selectedModel?.modelId === 'music'" v-model="data.other" :model="selectedModel" section="lyrics" :disabled="busy" />
         <audioParameters v-model="data.other" :model="selectedModel" section="controls" :disabled="busy" />
@@ -169,10 +169,13 @@ watch(() => {
   if (JSON.stringify(handles.value) !== JSON.stringify(next)) handles.value = next;
 }, { immediate: true });
 const referenceLimit = computed(() => audioReferenceLimit(selectedModel.value, data.value.other));
+const imageReferenceLimit = computed(() => selectedModel.value?.maxReferenceImages ?? (selectedModel.value?.audioOptions ? 0 : 1));
 const inactiveReferenceIndices = computed(() => {
   let count = 0;
+  let imageCount = 0;
   return refList.value.flatMap((item, index) => {
     if (item.dataType === "STRING") return taskPresentation.value.prompt ? [] : [index];
+    if (item.dataType === "IMAGE" && selectedModel.value?.maxReferenceImages !== undefined) return imageCount++ >= imageReferenceLimit.value ? [index] : [];
     if (selectedModel.value?.audioOptions && item.dataType !== "AUDIO") return [index];
     return count++ >= referenceLimit.value ? [index] : [];
   });
@@ -182,7 +185,8 @@ const activeReferenceMentions = computed(() => referenceMentions.value.filter(it
   return index < 0 || !inactiveReferenceIndices.value.includes(index);
 }));
 const activeMaterialMentions = computed(() => materialMentions.value.filter(item => !selectedModel.value?.audioOptions?.nativeParameters
-  || item.dataType === "STRING" && taskPresentation.value.prompt || item.dataType === "AUDIO" && referenceLimit.value > 0));
+  || item.dataType === "STRING" && taskPresentation.value.prompt || item.dataType === "AUDIO" && referenceLimit.value > 0
+  || item.dataType === "IMAGE" && imageReferenceLimit.value > 0));
 function getGenerationPrompt(strict = false) {
   if (!taskPresentation.value.prompt) return "";
   const prompt = data.value.promptModel.length ? getPromptText(data.value.promptModel, referenceId => {
@@ -366,7 +370,7 @@ function getConfig() {
     languages: native ? [] : languageOptions,
     sampleRates: native ? [] : sampleRateOptions,
     formats: native ? [] : formatOptions,
-    inputLimits: { text: "unlimited", audio: referenceLimit.value, image: selectedModel.value?.audioOptions ? 0 : 1 },
+    inputLimits: { text: "unlimited", audio: referenceLimit.value, image: imageReferenceLimit.value },
   };
 }
 

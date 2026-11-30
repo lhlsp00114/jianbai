@@ -34,6 +34,7 @@ import { IconArrowLeft, IconCheck, IconInfoCircle } from "@tabler/icons-vue";
 import { translate } from "@toonflow/i18n/vue";
 import { defaultImagePromptInstruction, imagePromptInstructionId, readImagePromptInstruction } from "@toonflow/node-text/imagePromptInstruction";
 import { imagePromptPresets, imagePromptPresetColumns, readImagePresetPrompt } from "@toonflow/node-image-generation/promptPresets";
+import { videoPromptPresets, videoPromptPresetColumns, readVideoPresetPrompt } from "@toonflow/node-video-generation/promptPresets";
 import { defaultOutpaintPromptInstruction, outpaintPromptInstructionId, readOutpaintPromptInstruction } from "@toonflow/node-image/imageOutpaint";
 import { comicScriptInstructionId, scriptSystemPrompt, readComicScriptInstruction } from "@/pages/infiniteComic/comicProject";
 import { saveSettings, settings } from "@/stores/settings";
@@ -49,17 +50,22 @@ const textInstructions: Instruction[] = [{
   defaultContent: defaultImagePromptInstruction,
   read: readImagePromptInstruction,
 }];
-const imageInstructions: Instruction[] = [...imagePromptPresets
-  .filter(preset => !("mode" in preset))
-  .map(preset => ({
+const generationPresetGroups = [...new Set([...imagePromptPresetColumns.flat(), ...videoPromptPresetColumns.flat()])];
+const generationInstructions: Instruction[] = [
+  ...imagePromptPresets.map(preset => ({ preset, read: readImagePresetPrompt })),
+  ...videoPromptPresets
+    .filter(preset => !imagePromptPresets.some(imagePreset => imagePreset.id === preset.id))
+    .map(preset => ({ preset, read: readVideoPresetPrompt })),
+].map(({ preset, read }) => ({
     id: preset.id,
     label: preset.label,
     description: preset.description,
     help: translate("保存后，含对应预设标签的节点下次生成会使用最新提示词，并保留标签后补充的文字。"),
-    defaultContent: readImagePresetPrompt(undefined, preset.id),
-    read: (stores: unknown) => readImagePresetPrompt(stores, preset.id),
+    defaultContent: read(undefined, preset.id),
+    read: (stores: unknown) => read(stores, preset.id),
     group: preset.group,
-  })), {
+}));
+generationInstructions.push({
     id: outpaintPromptInstructionId,
     label: translate("扩图提示词"),
     description: translate("扩图时自动使用的默认指令，不显示在扩图输入框中。"),
@@ -67,7 +73,7 @@ const imageInstructions: Instruction[] = [...imagePromptPresets
     defaultContent: defaultOutpaintPromptInstruction,
     read: readOutpaintPromptInstruction,
     group: "空间与机位",
-  }];
+});
 const comicInstructions: Instruction[] = [{
   id: comicScriptInstructionId,
   label: translate("漫画脚本提示词"),
@@ -78,7 +84,7 @@ const comicInstructions: Instruction[] = [{
 }];
 const instructions = computed(() => {
   if (props.section === "comic") return comicInstructions;
-  if (props.section === "image") return imagePromptPresetColumns.flat().flatMap(group => imageInstructions.filter(item => item.group === group));
+  if (props.section === "image") return generationPresetGroups.flatMap(group => generationInstructions.filter(item => item.group === group));
   return textInstructions;
 });
 const cards = computed(() => {

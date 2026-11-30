@@ -7,7 +7,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { CanvasContext, QuestionContext } from "@toonflow/tools-scaffold/runtime";
-import type { AgentEvent, AgentGenerationMode, AgentMention, AgentPeerMessage, AgentToolCall } from "@/agent/runtime/types";
+import type { AgentEvent, AgentGenerationMode, AgentMention, AgentPeerMessage, AgentToolCall, GenerationPreferences } from "@/agent/runtime/types";
 import { agentMentionsSchema, mentionPrompt, snapshotMentions, validateMentionTokens } from "@/agent/runtime/mentions";
 import { readAiReferences, referenceContent } from "@/utils/ai";
 import { createAgentTools } from "@/agent/tools";
@@ -41,6 +41,7 @@ type AgentOptions = {
   modelId: string;
   thinkingLevel?: ThinkingLevel;
   generationMode?: AgentGenerationMode;
+  generationPreferences?: GenerationPreferences;
   sessionFile?: string;
   runId?: string;
   expectedRunId?: string;
@@ -63,6 +64,7 @@ export async function run(
     modelId,
     thinkingLevel,
     generationMode = "ask",
+    generationPreferences,
     sessionFile,
     runId,
     expectedRunId,
@@ -173,7 +175,7 @@ export async function run(
     };
     unregister = registerAgentSession(history.getSessionFile()!, active);
     if (!runId) unregisterRun = registerAgentRun({ runId: active.runId, directory: Promise.resolve(cwd), abort: active.abort, finished: finished.promise });
-    const tools = await createAgentTools(cwd, canvas, question);
+    const tools = await createAgentTools(cwd, canvas, question, true, generationPreferences);
     if (isMemoryEnabled()) {
       const memoryTool = createMemoryTool();
       if (tools.some(tool => tool.name === memoryTool.name)) throw new Error("工具名称 memory 已被内置全局记忆工具占用");
@@ -190,7 +192,7 @@ export async function run(
         return await runDelegatedAgent({
           cwd, parentFile: member.parentFile, name: member.name, task: message.content, message,
           providerId: member.providerId, modelId: member.modelId, thinkingLevel: member.thinkingLevel,
-          generationMode, canvas, signal: taskSignal, send, onReady,
+          generationMode, generationPreferences, canvas, signal: taskSignal, send, onReady,
           onCanvasCancel: reason => { controller.abort(reason); onCanvasCancel?.(reason); },
         });
       } finally { active.waitingForAgent = undefined; }
@@ -200,9 +202,9 @@ export async function run(
       tools.push(tool);
     }
     tools.push(await createSubAgentTool({
-      cwd, tools, canvas, generationMode, modelRuntime: runtime, model: runtimeModel, thinkingLevel: effectiveThinkingLevel,
+      cwd, tools, canvas, generationMode, generationPreferences, modelRuntime: runtime, model: runtimeModel, thinkingLevel: effectiveThinkingLevel,
       runTask: (name, task, taskSignal, onProgress) => runDelegatedAgent({
-        cwd, parentFile: file, name, task, providerId, modelId, thinkingLevel, generationMode, canvas, signal: taskSignal, send, onProgress,
+        cwd, parentFile: file, name, task, providerId, modelId, thinkingLevel, generationMode, generationPreferences, canvas, signal: taskSignal, send, onProgress,
         onCanvasCancel: reason => { controller.abort(reason); onCanvasCancel?.(reason); },
       }),
     }));
@@ -487,7 +489,8 @@ export async function run(
         send({ type: "agentMessage", ...peerMessage });
         await pending;
       } else {
-        await session.prompt(content.replace(/^(\/skill:\S+)\s+/, "$1 "));
+        const preferenceNote = generationPreferences ? `\n\n本轮生成偏好（生成图片或视频时必须使用指定的供应商、模型和参数；配置不兼容时报告原因）：${JSON.stringify(generationPreferences)}` : "";
+        await session.prompt((content + preferenceNote).replace(/^(\/skill:\S+)\s+/, "$1 "));
       }
       signal?.throwIfAborted();
       if (compactionError) throw new Error(compactionError);

@@ -28,6 +28,10 @@
       <el-button text :disabled="generating || deleting || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting || !previewUrl" title="图层分离" aria-label="图层分离" @click.stop="layerSplit?.open()">图层分离</el-button>
       <imageEditMenu :loading="creatingRotation" :disabled="generating || deleting || uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" @rotate="createRotation(outputFile)" @crop="startEditor('crop')" @color="startEditor('color')" />
       <imageAgentMenu :disabled="!outputFile" />
+      <el-dropdown trigger="click" @command="collage?.open()">
+        <el-button text>更多<icon-chevron-down :size="14" /></el-button>
+        <template #dropdown><el-dropdown-menu><el-dropdown-item command="collage">拼图</el-dropdown-item></el-dropdown-menu></template>
+      </el-dropdown>
     </template>
     <template #topRightActions>
       <el-button :icon="IconPencil" :disabled="generating || deleting || uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="标记" aria-label="标记" @click.stop="startEditor('mark')" />
@@ -57,10 +61,11 @@
       <imageOutpaint v-if="outpaintVisible" ref="outpaintPrompt" :src="imagePreviewUrl" :target="outpaintTarget" :sourceWidth="imageNaturalWidth" :sourceHeight="imageNaturalHeight" :models="models" :createDraft="createOutpaint" :disabled="generating || deleting || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting" @close="outpaintVisible = false" />
       <mediaHistory
         ref="mediaHistoryRef"
-        v-if="(node.selected || skeleton?.documentTarget) && !editor?.mode && !outpaintVisible"
+        :hideControls="(!node.selected && !skeleton?.documentTarget) || !!editor?.mode || outpaintVisible"
         mediaType="image"
         inline
         replaceable
+        historyOnPreview
         :current="outputFile"
         :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting"
         @open="skeleton?.focusNode()"
@@ -132,13 +137,14 @@
   <imagePanorama ref="panorama" :src="imagePreviewUrl" :source="outputFile" :disabled="generating || deleting || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting" @open="openPanorama" />
   <imageGridSplit ref="gridSplit" :src="imagePreviewUrl" :disabled="generating || deleting || uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy" :active="node.selected" />
   <imageViewer v-if="inpaintPreviewVisible && inpaintGuideUrl" :urlList="[inpaintGuideUrl]" :downloadUrl="inpaintGuideUrl" downloadName="inpaint-guide.png" @close="inpaintPreviewVisible = false" />
+  <imageCollage ref="collage" />
 </template>
 
 <script setup lang="ts">
 import taskRecovery from "@toonflow/node-shared/taskRecovery";
 import { computed, inject, nextTick, onMounted, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { useVueFlow } from "@vue-flow/core";
-import { ElButton, ElCard, ElLoading } from "element-plus";
+import { ElButton, ElCard, ElDropdown, ElDropdownItem, ElDropdownMenu, ElLoading } from "element-plus";
 import { IconPhotoSpark, IconPhoto, IconArrowUp, IconPlayerStop, IconLayoutGrid, IconBrush, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown, IconSparkles, IconArrowsMaximize, IconLanguage, IconWand } from "@tabler/icons-vue";
 import { findNodeModel, getNodeModelIdentity, getNodeModelKey, nodeSkeleton, nodeTools, useNode, useNodeModelMemory, useNodeModelSelection, z, type NodeMediaModel, type NodeImageRequest, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import { useNodePersistence } from "@toonflow/nodes-scaffold/nodeDocument";
@@ -155,6 +161,7 @@ import { getPromptText } from "@toonflow/node-shared/promptText";
 import { getModelFormValues, useImageModelForm } from "@toonflow/node-shared/useModelForm";
 import promptInput from "@toonflow/node-shared/promptInput";
 import promptPresets from "@toonflow/node-shared/promptPresets";
+import { resolveGenerationPresets } from "@toonflow/node-shared/generationPresets";
 import generationPromptPanel from "@toonflow/node-shared/generationPromptPanel";
 import { getStylePrompt } from "@toonflow/node-shared/stylePresets";
 import { getCompositionPrompt } from "@toonflow/node-shared/compositionPrompts";
@@ -163,6 +170,7 @@ import { getCameraPrompt, isCameraSettings } from "@toonflow/node-shared/cameraP
 import referenceItem from "@toonflow/node-shared/referenceItem";
 import referenceActions from "@toonflow/node-shared/referenceActions";
 import mediaHistory from "@toonflow/node-shared/mediaHistory";
+import imageCollage from "@toonflow/node-image/imageCollage";
 import imageGridSplit from "@toonflow/node-image/imageGridSplit";
 import imageViewer from "@toonflow/node-shared/imageViewer";
 import imageLayerSplit from "@toonflow/node-image/imageLayerSplit";
@@ -221,7 +229,7 @@ if (data.value.inpaint?.mode === "outpaint") {
     data.value.promptModel = savedPrompt.prompt.split("\n").map(text => [{ type: "Write", text }]);
   }
 }
-const readPresetPrompt = inject<(id: string) => string>("imagePresetPromptInstruction", id => readImagePresetPrompt(undefined, id));
+const readPresetPrompt = inject<(id: string) => string>("generationPresetPromptInstruction", id => readImagePresetPrompt(undefined, id));
 const readOutpaintInstruction = inject<() => string>("imageOutpaintPromptInstruction", () => defaultOutpaintPromptInstruction);
 const previousPanoramaPreset = panoramaPromptPresets.find(preset => buildPanoramaPrompt(preset.mode) === data.value.prompt.trim());
 if (previousPanoramaPreset) {
@@ -248,6 +256,7 @@ const providerTarget = ref<HTMLElement>();
 const uploading = ref(false);
 const fileInput = ref<HTMLInputElement>();
 const { createRotation, creatingRotation } = useImageRotation();
+const collage = ref<InstanceType<typeof imageCollage>>();
 const gridSplit = ref<InstanceType<typeof imageGridSplit>>();
 const layerSplit = ref<InstanceType<typeof imageLayerSplit>>();
 const editorPreview = ref<HTMLElement>();
@@ -301,12 +310,11 @@ async function insertPromptPreset(id: string) {
   if ("ratio" in preset) data.value.ratio = preset.ratio;
 }
 function getGenerationPrompt(text: string) {
-  const prompt = text.trim().replace(/\{\{preset ([a-zA-Z0-9]+)\}\}/g, (value, id: string) => {
+  const prompt = resolveGenerationPresets(text, id => {
     const variation = variationPresets.find(preset => preset.id === id);
-    if (variation) return data.value[variation.field] || value;
+    if (variation) return data.value[variation.field];
     const preset = imagePromptPresets.find(item => item.id === id);
-    if (!preset) return value;
-    return readPresetPrompt(preset.id);
+    return preset ? readPresetPrompt(preset.id) : undefined;
   });
   return [
     data.value.inpaint?.mode === "outpaint" ? buildOutpaintPrompt(prompt, data.value.inpaint.outpaintContext, readOutpaintInstruction()) : prompt,

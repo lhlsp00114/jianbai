@@ -13,6 +13,7 @@ export async function runDelegatedAgent(options: {
   cwd: string; parentFile?: string; name: string; task: string; message?: AgentPeerMessage;
   providerId: string; modelId: string; thinkingLevel?: ThinkingLevel;
   generationMode?: AgentGenerationMode;
+  generationPreferences?: import("./types").GenerationPreferences;
   canvas?: CanvasContext; signal?: AbortSignal; send: (event: AgentEvent) => void; onProgress?: (text: string) => void;
   onCanvasCancel?: (reason: Error) => void; onReady?: () => void;
 }) {
@@ -44,7 +45,7 @@ export async function runDelegatedAgent(options: {
     const questions = createQuestionContext(cwd, send, () => controller.abort());
     const result: SubAgentResult = { name, file: child.file, status: "running", result: "准备执行" };
     try {
-      await run({ prompt: task, cwd, runId, sessionFile: child.file, providerId, modelId, thinkingLevel, generationMode: options.generationMode, canvas: bridge?.context, question: questions.context, signal: childSignal, onCancel: () => controller.abort(), onCanvasCancel: options.onCanvasCancel }, send, message ? { ...message, startsTurn: true } : undefined, snapshot => { entries = snapshot; });
+      await run({ prompt: task, cwd, runId, sessionFile: child.file, providerId, modelId, thinkingLevel, generationMode: options.generationMode, generationPreferences: options.generationPreferences, canvas: bridge?.context, question: questions.context, signal: childSignal, onCancel: () => controller.abort(), onCanvasCancel: options.onCanvasCancel }, send, message ? { ...message, startsTurn: true } : undefined, snapshot => { entries = snapshot; });
       result.status = childSignal.aborted ? "cancelled" : "completed";
     } catch (error) {
       result.status = childSignal.aborted ? "cancelled" : (error as { code?: string })?.code === "AGENT_LENGTH" ? "limited" : "error";

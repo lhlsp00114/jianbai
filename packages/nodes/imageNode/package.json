@@ -14,6 +14,7 @@
     "./imageEditMenu": "./src/components/imageEditMenu.vue",
     "./imageAgentMenu": "./src/components/imageAgentMenu.vue",
     "./imageSmartEdit": "./src/components/imageSmartEdit.vue",
+    "./imageCollage": "./src/components/imageCollage.vue",
     "./imageGridSplit": "./src/components/imageGridSplit.vue",
     "./imageLayerSplit": "./src/components/imageLayerSplit.vue",
     "./imageOutpaint": "./src/imageOutpaint.ts",

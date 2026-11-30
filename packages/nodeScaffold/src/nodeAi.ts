@@ -8,6 +8,7 @@ import { readNodeModels, subscribeNodeModels } from "./modelCatalog";
 export { invalidateNodeModels, readNodeModels, subscribeNodeModels } from "./modelCatalog";
 
 export type NodeAiModel = {
+  legacyProviderIds?: string[];
   providerId: string;
   providerLabel: string;
   modelId: string;
@@ -21,7 +22,7 @@ export type NodeMediaModel = Omit<MediaModel, "mode"> & {
   routeId?: string;
   mode?: (string | string[])[];
 };
-type ModelIdentity = { providerId: string; modelId: string; routeId?: string };
+type ModelIdentity = { providerId: string; modelId: string; routeId?: string; legacyProviderIds?: string[] };
 
 export function getNodeModelIdentity(model: ModelIdentity) {
   return { providerId: model.providerId, modelId: model.providerId === "multiTenant" ? model.routeId ?? model.modelId : model.modelId };
@@ -43,13 +44,14 @@ export function findNodeModel<T extends ModelIdentity>(models: readonly T[], sel
   if (!identity || typeof identity.providerId !== "string" || !identity.providerId
     || typeof identity.modelId !== "string" || !identity.modelId) return;
   return models.find(model => model.providerId === identity.providerId && (model.modelId === identity.modelId
-    || identity.providerId === "multiTenant" && model.routeId === identity.modelId));
+    || identity.providerId === "multiTenant" && model.routeId === identity.modelId))
+    ?? models.find(model => model.modelId === identity.modelId && model.legacyProviderIds?.includes(identity.providerId));
 }
 
 export function useNodeModelSelection<T extends ModelIdentity>(models: MaybeRefOrGetter<readonly T[]>, selection: Ref<string>) {
   const selected = computed(() => findNodeModel(toValue(models), selection.value));
   watch(selected, model => {
-    if (!model || model.providerId !== "multiTenant") return;
+    if (!model || model.providerId !== "multiTenant" && !model.legacyProviderIds?.length) return;
     const key = getNodeModelKey(model);
     if (selection.value !== key) selection.value = key;
   }, { immediate: true, flush: "sync" });
@@ -95,6 +97,7 @@ export type NodeAiRequest = {
 };
 export type NodeAiResult = {
   text: string;
+  truncated?: boolean;
   reasoning?: string;
 };
 export type NodeAiEvent = { type: "text" | "reasoning"; delta: string }
@@ -522,7 +525,7 @@ export function useNodeAi(options: { onModelsChanged?: () => unknown } = {}) {
     if (message.content.some(part => part.type === "toolCall")) throw new Error("AI 已达到 40 轮调用上限，请缩小任务后重试");
     const text = message.content.filter(part => part.type === "text").map(part => part.text).join("");
     const reasoning = message.content.filter(part => part.type === "thinking").map(part => part.thinking).join("");
-    return { text, ...(reasoning ? { reasoning } : {}) };
+    return { text, ...(message.stopReason === "length" ? { truncated: true } : {}), ...(reasoning ? { reasoning } : {}) };
   }
 
   return { getModels, getMediaModels, getMediaPrice, generateImage, generateVideo, generateAudio, resumeMedia, readMediaTask, cancelMedia, generate };

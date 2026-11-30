@@ -89,7 +89,7 @@
                 </div>
                 <input ref="attachmentInput" type="file" :accept="attachmentAccept" multiple hidden :disabled="creating || opening" @change="selectAttachments" />
                 <attachmentList v-if="promptAttachments.length" class="promptAttachments" :attachments="promptAttachments" removable restorable :disabled="creating || opening" @remove="promptAttachments.splice($event, 1)" @restore="restoreAttachment" />
-                <el-input ref="promptInput" v-model="prompt" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" resize="none" :disabled="creating || opening" :placeholder="promptPlaceholder" aria-label="创作描述" @paste.capture="pasteAttachments" />
+                <el-input ref="promptInput" v-model="prompt" type="textarea" :autosize="{ minRows: 2, maxRows: 8 }" resize="none" :disabled="creating || opening" :placeholder="promptPlaceholder" aria-label="创作描述" @paste.capture="pasteAttachments" />
                 <template #footer>
                   <div class="composerFooter">
                     <div class="composerTools">
@@ -108,15 +108,16 @@
               <p v-if="!workspaceDirectory" class="workspaceHint" role="status">请先选择一个空文件夹作为工作目录，画布和素材会保存在这里。</p>
             </div>
           </section>
-          <section class="projectList" data-home-section="projects" aria-labelledby="projectListTitle">
+          <section class="projectList" :class="{ compactProjects: !projectSectionVisible }" data-home-section="projects" aria-labelledby="projectListTitle">
             <h2 id="projectListTitle" class="projectTabs">
               <button type="button" :class="{ active: projectFilter === 'all' }" :aria-pressed="projectFilter === 'all'" aria-controls="projectListContent" @click="scrollToSection('projects')">全部</button>
               <button v-if="activeSection !== 'infiniteComic'" type="button" :class="{ active: projectFilter === 'infiniteCanvas' }" :aria-pressed="projectFilter === 'infiniteCanvas'" aria-controls="projectListContent" @click="scrollToSection('infiniteCanvas')">无限画布</button>
               <button v-if="activeSection !== 'infiniteCanvas'" type="button" :class="{ active: projectFilter === 'infiniteComic' }" :aria-pressed="projectFilter === 'infiniteComic'" aria-controls="projectListContent" @click="scrollToSection('infiniteComic')">无限漫画</button>
               <button type="button" :class="{ active: projectFilter === 'team' }" :aria-pressed="projectFilter === 'team'" aria-controls="projectListContent" @click="scrollToSection('team')">团队项目</button>
+              <el-button v-if="!projectSectionVisible" class="compactLaunch" text :icon="IconPlus" :loading="creating || relocationPicker?.selecting" :disabled="creating || opening || relocationPicker?.selecting" title="选择空文件夹新建，或打开已有项目" @click="createProject(false)">新建 / 打开</el-button>
             </h2>
             <div id="projectListContent" class="projectItems">
-              <el-card class="projectLaunchCard" shadow="never" :bodyStyle="{ padding: '0', height: '100%' }">
+              <el-card v-if="projectSectionVisible" class="projectLaunchCard" shadow="never" :bodyStyle="{ padding: '0', height: '100%' }">
                 <button class="projectLaunch" type="button" :disabled="creating || opening || relocationPicker?.selecting" :aria-busy="creating || relocationPicker?.selecting" title="选择空文件夹新建，或打开已有项目" @click="createProject(false)">
                   <span class="launchIcon">
                     <icon-loader-2 v-if="creating || relocationPicker?.selecting" class="isLoading" :size="24" aria-hidden="true" />
@@ -128,7 +129,7 @@
                   </span>
                 </button>
               </el-card>
-              <projectCard v-for="project in sortedProjects" :key="project.directory" class="homeProjectCard" :project="project" :disabled="creating || opening" :actionsLoading="exportingDirectory === project.directory" @select="openProject(project)">
+              <projectCard v-for="project in sortedProjects" :key="project.directory" class="homeProjectCard" :project="project" :dateOnly="!projectSectionVisible" :disabled="creating || opening" :actionsLoading="exportingDirectory === project.directory" @select="openProject(project)">
                 <template #actions>
                   <el-dropdown-item :icon="IconEdit" :disabled="creating || opening || exportingDirectory === project.directory" @click="renameProject(project)">重命名</el-dropdown-item>
                   <el-dropdown-item :icon="IconFileZip" :disabled="creating || opening || !!exportingDirectory" @click="exportProject(project)">打包导出 ZIP</el-dropdown-item>
@@ -571,7 +572,7 @@ async function createProject(fromPrompt = true) {
 
 <style lang="scss" scoped>
 .home {
-  --sidebarWidth: 240px;
+  --sidebarWidth: 208px;
   --sidebarMotion: 220ms;
   --sidebarFade: 140ms;
   position: relative;
@@ -696,10 +697,10 @@ async function createProject(fromPrompt = true) {
       display: flex;
       align-items: center;
       flex-shrink: 0;
-      min-height: 42px;
+      min-height: 36px;
       width: 100%;
       gap: 10px;
-      padding: 10px 12px;
+      padding: 7px 12px;
       border: 0;
       border-radius: var(--ui-radius);
       background: transparent;
@@ -767,7 +768,7 @@ async function createProject(fromPrompt = true) {
       &:hover:not(:disabled) { background: var(--el-fill-color); color: var(--el-text-color-primary); }
       &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
       &:disabled { cursor: wait; opacity: 0.6; }
-      &.active { background: var(--el-fill-color-darker); color: var(--el-text-color-primary); font-weight: 500; }
+      &.active { background: var(--el-fill-color-light); color: var(--el-text-color-primary); font-weight: 500; }
       &.connected { color: var(--el-color-success); }
     }
 
@@ -855,18 +856,18 @@ async function createProject(fromPrompt = true) {
 
         .creationPanel {
           max-width: 800px;
-          margin: clamp(32px, 6vh, 64px) auto 56px;
+          margin: clamp(20px, 4vh, 44px) auto 40px;
 
           .brand {
             display: flex;
             align-items: center;
             gap: clamp(8px, 1vw, 12px);
-            margin-bottom: 28px;
+            margin-bottom: 18px;
 
             .brandLogo {
               flex-shrink: 0;
-              width: clamp(28px, 3.4vw, 44px);
-              height: clamp(28px, 3.4vw, 44px);
+              width: clamp(26px, 3vw, 34px);
+              height: clamp(26px, 3vw, 34px);
 
               .dark & {
                 filter: invert(1);
@@ -875,7 +876,7 @@ async function createProject(fromPrompt = true) {
 
             h1 {
               margin: 0;
-              font-size: clamp(22px, 3vw, 34px);
+              font-size: clamp(22px, 2.4vw, 29px);
               font-weight: 500;
               line-height: 1.3;
               letter-spacing: -0.5px;
@@ -887,19 +888,19 @@ async function createProject(fromPrompt = true) {
 
             .promptCard {
               position: relative;
-              border-radius: calc(var(--ui-radius) * 3);
+              border-radius: 16px;
               border-color: var(--el-border-color-light);
               background: color-mix(in srgb, var(--el-bg-color-overlay) 70%, transparent);
-              box-shadow: 0 12px 36px rgb(0 0 0 / 6%), inset 0 1px 0 color-mix(in srgb, var(--el-text-color-primary) 4%, transparent);
+              box-shadow: none;
               transition: border-color 0.2s, box-shadow 0.2s;
 
               &:focus-within, &.draggingAttachments {
                 border-color: var(--el-color-primary-light-5);
-                box-shadow: 0 12px 36px rgb(0 0 0 / 6%), 0 0 0 3px color-mix(in srgb, var(--el-color-primary) 8%, transparent);
+                box-shadow: 0 0 0 2px color-mix(in srgb, var(--el-color-primary) 8%, transparent);
               }
 
               :deep(.el-card__body) {
-                padding: 20px 22px 8px;
+                padding: 14px 18px 4px;
               }
 
               .attachmentDropOverlay {
@@ -1036,13 +1037,46 @@ async function createProject(fromPrompt = true) {
           max-width: 1280px;
           margin: 0 auto;
 
+          &.compactProjects {
+            margin-bottom: 32px;
+
+            .projectTabs {
+              align-items: center;
+              gap: 4px clamp(12px, 2vw, 28px);
+
+              .compactLaunch {
+                margin-inline-start: auto;
+                padding-inline: 10px;
+                font-size: 14px;
+                font-weight: 500;
+              }
+            }
+
+            .projectItems {
+              grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+              gap: 14px;
+
+              .homeProjectCard {
+                aspect-ratio: 1;
+                min-width: 0;
+                min-height: 0;
+                border-radius: 12px;
+                box-shadow: none;
+
+                :deep(.projectEntry) { min-height: 0; }
+                :deep(.projectCover) { flex: 1 1 0; min-height: 0; aspect-ratio: auto; }
+                :deep(.projectInfo) { flex: none; padding: 8px 12px; }
+              }
+            }
+          }
+
           .projectTabs {
             display: flex;
             flex-wrap: wrap;
             gap: 28px;
             margin: 0 0 20px;
             border-bottom: 1px solid var(--el-border-color-lighter);
-            font-size: 17px;
+            font-size: 15px;
             font-weight: 600;
             line-height: 1.5;
 

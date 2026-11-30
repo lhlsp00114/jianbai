@@ -1,3 +1,4 @@
+import { mediaKeyGroups, includesGroupModel } from "@/utils/media/keyGroups";
 import { getBuiltinModels, getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import { getSupportedThinkingLevels, type KnownApi, type Model, type ThinkingLevelMap } from "@earendil-works/pi-ai";
 import { defaultThinkingLevels, thinkingLevels, type ThinkingLevel } from "@/lib/modelReasoning";
@@ -65,11 +66,21 @@ export function getAccountProvider() {
   return accountToken && parsed.success && parsed.data.token ? { ...parsed.data, apiKey: parsed.data.token } : undefined;
 }
 
-export function getConfiguredProviders() {
+export function getConfiguredProviders(includeKeyGroups = false) {
   const providers = conf.get("settings", {}).customProviders;
   const account = getAccountProvider();
   const jianbai = getJianbaiTextProvider(conf.get("settings", {}));
-  return [...(account ? [account] : []), ...(jianbai ? [jianbai] : []), ...(Array.isArray(providers) ? providers.filter(item => (typeof item?.id !== "string" || item.id.toLowerCase() !== "toonflow") && (!jianbai || item?.id !== jianbai.id)) : [])];
+  const base = [...(account ? [account] : []), ...(jianbai ? [jianbai] : []), ...(Array.isArray(providers) ? providers.filter(item => (typeof item?.id !== "string" || item.id.toLowerCase() !== "toonflow") && (!jianbai || item?.id !== jianbai.id)) : [])];
+  if (!includeKeyGroups) return base;
+  const bound = mediaKeyGroups().flatMap(group => {
+    if (!group.enabled || !group.apiKey || base.some(item => item?.id === group.id)) return [];
+    const parsed = providerSchema.safeParse(base.find(item => item?.id === group.providerId));
+    if (!parsed.success) return [];
+    const models = parsed.data.models.filter(model => includesGroupModel(group, model.id, "text"));
+    const headers = Object.fromEntries(Object.entries(parsed.data.headers ?? {}).filter(([name]) => !["authorization", "x-api-key", "api-key"].includes(name.toLowerCase())));
+    return models.length ? [{ ...parsed.data, id: group.id, label: group.name, apiKey: group.apiKey, models, headers }] : [];
+  });
+  return [...base, ...bound];
 }
 
 const builtinModels: Model<KnownApi>[] = getBuiltinProviders().flatMap(provider => getBuiltinModels(provider));

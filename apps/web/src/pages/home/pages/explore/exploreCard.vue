@@ -29,7 +29,7 @@ defineProps<{ item: ExploreProject }>();
   padding: 0;
   overflow: hidden;
   border: 1px solid var(--el-border-color-extra-light);
-  border-radius: calc(var(--ui-radius) * 2);
+  border-radius: 10px;
   background: var(--el-fill-color-light);
   color: white;
   font: inherit;
@@ -47,12 +47,12 @@ defineProps<{ item: ExploreProject }>();
   }
 
   .cardCover { object-fit: cover; }
-  .cardShade { background: linear-gradient(180deg, transparent 30%, rgb(0 0 0 / 78%)); }
+  .cardShade { background: linear-gradient(180deg, transparent 52%, rgb(0 0 0 / 84%)); }
 
   .cardFooter {
     position: absolute;
     right: 12px;
-    bottom: 14px;
+    bottom: 10px;
     left: 12px;
     display: flex;
     align-items: flex-end;
@@ -63,7 +63,7 @@ defineProps<{ item: ExploreProject }>();
       display: flex;
       flex: 1;
       flex-direction: column;
-      gap: 6px;
+      gap: 2px;
       min-width: 0;
 
       .authorName, .projectTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

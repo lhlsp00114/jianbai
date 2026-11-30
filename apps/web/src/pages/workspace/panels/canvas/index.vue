@@ -232,6 +232,7 @@ import { currentUser } from "@/stores/multiTenant";
 import { generalSettings, settings, settingsStorage } from "@/stores/settings";
 import { readImagePromptInstruction } from "@toonflow/node-text/imagePromptInstruction";
 import { readImagePresetPrompt } from "@toonflow/node-image-generation/promptPresets";
+import { readVideoPresetPrompt } from "@toonflow/node-video-generation/promptPresets";
 import { readOutpaintPromptInstruction } from "@toonflow/node-image/imageOutpaint";
 import { filterNodeMenu, resolveNodeMenu } from "@toonflow/server/nodeMenu";
 import { getShortcutBindings, shortcutLabel, shortcutMatches, shortcutPressed } from "@/lib/canvasShortcuts";
@@ -257,10 +258,50 @@ const props = withDefaults(defineProps<{
 const agentVisible = defineModel<boolean>("agentVisible", { required: true });
 const { project } = storeToRefs(useWorkspaceStore());
 provide("textImagePromptInstruction", () => readImagePromptInstruction(settings.value.stores));
-provide("imagePresetPromptInstruction", (id: string) => readImagePresetPrompt(settings.value.stores, id));
+const readGenerationPresetPrompt = (id: string) => readImagePresetPrompt(settings.value.stores, id);
+provide("imagePresetPromptInstruction", readGenerationPresetPrompt);
+provide("generationPresetPromptInstruction", readGenerationPresetPrompt);
+provide("videoPresetPromptInstruction", (id: string) => readVideoPresetPrompt(settings.value.stores, id));
 provide("imageOutpaintPromptInstruction", () => readOutpaintPromptInstruction(settings.value.stores));
 
 const canvasElement = ref<HTMLElement>();
+watch(canvasElement, (root, _, onCleanup) => {
+  if (!root) return;
+  const selector = ".vue-flow__nodes > .vue-flow__node";
+  const intersections = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      entry.target.toggleAttribute("data-node-in-view", entry.isIntersecting);
+    }
+  }, { root });
+  function observe(element: Element) {
+    if (!element.hasAttribute("data-node-entered")) intersections.observe(element);
+  }
+  root.querySelectorAll(selector).forEach(observe);
+  const changes = new MutationObserver(records => {
+    for (const record of records) {
+      if (!(record.target instanceof Element) || !record.target.classList.contains("vue-flow__nodes")) continue;
+      for (const element of record.removedNodes) {
+        if (element instanceof Element) intersections.unobserve(element);
+      }
+      for (const element of record.addedNodes) {
+        if (element instanceof Element && element.matches(selector)) observe(element);
+      }
+    }
+  });
+  function finish(event: AnimationEvent) {
+    const element = event.target;
+    if (!event.animationName.startsWith("canvasNodeEnter") || !(element instanceof HTMLElement) || !element.matches(selector)) return;
+    element.setAttribute("data-node-entered", "");
+    intersections.unobserve(element);
+  }
+  changes.observe(root, { childList: true, subtree: true });
+  root.addEventListener("animationend", finish);
+  onCleanup(() => {
+    root.removeEventListener("animationend", finish);
+    changes.disconnect();
+    intersections.disconnect();
+  });
+}, { flush: "post" });
 const flowData = ref<(Node | Edge)[]>([]);
 const canvasId = ref("");
 const nodeMenuRef = ref<InstanceType<typeof nodeMenu>>();
@@ -717,7 +758,7 @@ const { createCanvasContext, getNodeRevision } = useCanvasTools({
 function getCanvasContext() {
   return canvasId.value || canvasMenuRef.value?.initialized ? createCanvasContext(canvasId.value, canvasController.signal, workspaceController.signal) : undefined;
 }
-const canvasReady = computed(() => !!canvasId.value && !nodeListLoading.value && nodeLoads.size === 0);
+const canvasReady = computed(() => !!canvasId.value && !nodeListLoading.value && !remoteNodeTypes.value.some(type => nodeLoads.has(type)));
 provide("canvas", getCanvasContext);
 provide("nodePersistence", () => {
   const directory = project.value?.directory;
@@ -1541,6 +1582,15 @@ function updateCanvasSelection(event: MouseEvent | KeyboardEvent) {
 
 function trackPointerPosition(event: PointerEvent) {
   pointerPosition = { x: event.clientX, y: event.clientY };
+  if (event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
+  const handle = event.target.closest<HTMLElement>(".nodeHandle");
+  if (!handle || !canvasElement.value?.contains(handle)) return;
+  const bounds = handle.getBoundingClientRect();
+  const dx = (event.clientX - bounds.left - bounds.width / 2) / viewport.value.zoom;
+  const dy = (event.clientY - bounds.top - bounds.height / 2) / viewport.value.zoom;
+  const weight = event.buttons ? 0 : Math.min(0.4, 8 / (Math.hypot(dx, dy) || 1));
+  handle.style.setProperty("--handleFollowX", `${dx * weight}px`);
+  handle.style.setProperty("--handleFollowY", `${dy * weight}px`);
 }
 
 function updateCanvasKeys(event: KeyboardEvent) {
@@ -1818,9 +1868,10 @@ async function loadRemoteNodes(reloadName?: string, requireReload = false) {
     nodeReloads.clear();
     const loadEnabledNode = async (node: (typeof enabledNodes)[number]) => {
       const nodeType = `remote-${node.name}`;
+      const shouldReload = reloadNames.has(node.name) || (import.meta.env.DEV && !reloadName);
       try {
-        if (nodeTypes.value[nodeType] && !nodeErrors.value[nodeType] && !reloadNames.has(node.name)) return;
-        await loadNode(node.name, node.url, reloadNames.has(node.name));
+        if (nodeTypes.value[nodeType] && !nodeErrors.value[nodeType] && !shouldReload) return;
+        await loadNode(node.name, node.url, shouldReload);
       } catch (error) {
         if (requireReload && node.name === reloadName) throw error;
         console.error("加载远端节点失败", node, error);
@@ -1838,6 +1889,7 @@ async function loadRemoteNodes(reloadName?: string, requireReload = false) {
       const canvasTypes = new Set(remoteNodeTypes.value);
       await Promise.all(enabledNodes.filter(node => canvasTypes.has(`remote-${node.name}`) || reloadNames.has(node.name)).map(loadEnabledNode));
       if (requestId !== loadRequest) return;
+      nodeListLoading.value = false;
       await Promise.all(enabledNodes.filter(node => !canvasTypes.has(`remote-${node.name}`) && !reloadNames.has(node.name)).map(loadEnabledNode));
     } else {
       await Promise.all(enabledNodes.map(loadEnabledNode));
@@ -1866,6 +1918,16 @@ const defaultEdgeOptions = markRaw({
 </script>
 
 <style lang="scss" scoped>
+@keyframes canvasNodeEnter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes canvasNodeGrow {
+  from { transform: scale(0.96); }
+  to { transform: scale(1); }
+}
+
 :global(.referenceAssetDialog) {
   display: flex;
   flex-direction: column;
@@ -1886,6 +1948,19 @@ const defaultEdgeOptions = markRaw({
   position: relative;
   width: 100%;
   height: 100%;
+
+  // 旧版节点插件会在预览就绪时自行淡入，由画布统一接管。
+  :deep(.vue-flow__node .nodeSkeleton.previewVisible) { animation: none; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    // Vue Flow 测量完节点才设置 visible。缩放叠加到定位变换之后。
+    :deep(.vue-flow__node[data-node-in-view][style*="visibility: visible"]:not([data-node-entered]):not(:has(.pendingNodeComponent))) {
+      animation-name: canvasNodeEnter, canvasNodeGrow;
+      animation-duration: 200ms;
+      animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+      animation-composition: replace, add;
+    }
+  }
 
   html:not(.dark) & {
     :deep(.nodeSkeleton .cardContainer > .contentCard.selectionFrame:not(.selected)) {
@@ -2018,18 +2093,39 @@ const defaultEdgeOptions = markRaw({
     opacity: 1;
   }
 
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    :deep(.nodeHandle.vue-flow__handle-left) { --handleInset: 14px; }
+    :deep(.nodeHandle.vue-flow__handle-right) { --handleInset: -14px; }
+    :deep(.nodeHandle .handleIcon) {
+      translate: var(--handleInset, 0px) 0;
+      scale: 0.45;
+    }
+    :deep(.vue-flow__node .nodeSkeleton .cardContainer .nodeHandle .handleIcon) {
+      transition: translate 160ms ease-out, scale 160ms ease-out, opacity 140ms ease-out, box-shadow 120ms ease-out;
+    }
+    :deep(.nodeSkeleton:hover .cardContainer .nodeHandle .handleIcon),
+    :deep(.nodeHandle:is(.linking, .connecting, [data-connection-status]) .handleIcon),
+    &:has(.selectionConnection) :deep(.nodeHandle.target .handleIcon) {
+      --handleInset: 0px;
+      scale: 1;
+    }
+    :deep(.nodeSkeleton .cardContainer .nodeHandle:hover:not(:active):not(.connecting):not(.linking) .handleIcon) {
+      translate: var(--handleFollowX, 0px) var(--handleFollowY, 0px);
+    }
+  }
+
   :deep(.vue-flow__selection),
   :deep(.vue-flow__nodesselection-rect) {
     border-style: dashed;
     border-width: 1.5px;
     border-color: var(--canvasSelectionColor);
+    border-radius: 8px;
   }
 
   :deep(.vue-flow__nodesselection-rect) {
     box-sizing: content-box;
     padding: 16px;
     margin: -16px;
-    border-radius: 4px;
   }
 
   &.multiSelectionMode :deep(.vue-flow__nodesselection-rect) {

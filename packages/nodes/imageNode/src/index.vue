@@ -13,7 +13,7 @@
     fullscreenLabel="放大预览"
     :downloadUrl="previewUrl"
     :downloadName="outputFile?.url.split(/[\\/]/).at(-1)"
-    @fullscreen="previewVisible = true"
+    @fullscreen="mediaHistoryRef?.openViewer()"
     :style="{ width: !outputFile && !data.rotationDraft ? `${emptyMediaCardWidth}px` : previewUrl && imageWidth ? `${imageWidth + 6}px` : undefined }">
     <template v-if="imageResolution" #titleMeta><span :title="`${imageResolution} 像素`" :aria-label="`图片分辨率：${imageResolution}`">{{ imageResolution }}</span></template>
     <template #contextActions><eagleMenuItem :file="outputFile" /></template>
@@ -28,6 +28,10 @@
       <el-button text :disabled="uploading || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting || !previewUrl" title="图层分离" aria-label="图层分离" @click.stop="layerSplit?.open()">图层分离</el-button>
       <imageEditMenu :loading="creatingRotation" :disabled="uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" @rotate="createRotation(outputFile)" @crop="startEditor('crop')" @color="startEditor('color')" />
       <imageAgentMenu :disabled="!outputFile" />
+      <el-dropdown trigger="click" @command="collage?.open()">
+        <el-button text>更多<icon-chevron-down :size="14" /></el-button>
+        <template #dropdown><el-dropdown-menu><el-dropdown-item command="collage">拼图</el-dropdown-item></el-dropdown-menu></template>
+      </el-dropdown>
     </template>
     <template #topRightActions>
       <el-button :icon="IconPencil" :disabled="uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="标记" aria-label="标记" @click.stop="startEditor('mark')" />
@@ -51,7 +55,7 @@
           alt="节点图片"
           :focusOnDoubleClick="!skeleton?.documentTarget"
           @focus="skeleton?.focusNode()"
-          @preview="previewVisible = true"
+          @preview="mediaHistoryRef?.openViewer()"
           @load="resizeImage"
           @error="ElMessage.error('无法预览该图片')" />
       </div>
@@ -79,12 +83,13 @@
           @click.stop="selectAsset">从素材库选择</el-button>
       </div>
       <mediaHistory
-        v-if="node.selected && outputFile && !data.rotationDraft && !editor?.mode && !outpaintVisible"
+        ref="mediaHistoryRef"
+        :hideControls="!node.selected || !outputFile || !!data.rotationDraft || !!editor?.mode || outpaintVisible"
         mediaType="image"
         inline
         replaceable
-        hideHistory
         :current="outputFile"
+        :previewDisabled="!previewUrl"
         :disabled="uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting"
         @select="outputs.image = { dataType: 'IMAGE', value: $event }"
         @upload="fileInput?.click()" />
@@ -104,21 +109,17 @@
   <imageMultiAngle v-if="multiAngleVisible" ref="multiAngle" :src="imagePreviewUrl" :source="outputFile" :target="multiAngleTarget" :disabled="uploading || gridSplit?.splitting" @close="multiAngleVisible = false" />
   <imagePanorama ref="panorama" :src="imagePreviewUrl" :source="outputFile" :disabled="uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting" @open="openPanorama" />
   <imageGridSplit ref="gridSplit" :src="imagePreviewUrl" :disabled="uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy" :active="node.selected" />
-  <imageViewer
-    v-if="previewVisible && previewUrl"
-    :urlList="[imagePreviewUrl]"
-    :downloadUrl="imagePreviewUrl"
-    :downloadName="outputFile?.url.split(/[\\/]/).at(-1)"
-    @close="previewVisible = false" />
+  <imageCollage ref="collage" />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { IconPhoto, IconUpload, IconFolder, IconLayoutGrid, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown, IconSparkles, IconArrowsMaximize } from "@tabler/icons-vue";
-import { ElButton, ElMessage } from "element-plus";
+import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessage } from "element-plus";
 import { nodeSkeleton, nodeTools, useNode, uploadNodeFile, z, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import { emptyMediaCardWidth, getMediaPreviewSize } from "@toonflow/node-shared/mediaPreviewSize";
+import imageCollage from "./components/imageCollage.vue";
 import imageGridSplit from "./components/imageGridSplit.vue";
 import imageLayerSplit from "./components/imageLayerSplit.vue";
 import imageEditor from "./components/imageEditor.vue";
@@ -132,7 +133,6 @@ import imageSmartEdit from "./components/imageSmartEdit.vue";
 import imageOutpaint from "./components/imageOutpaint.vue";
 import type { OutpaintDraftInput } from "./imageOutpaint";
 import { useImageRotation, type ImageRotation } from "./useImageRotation";
-import imageViewer from "@toonflow/node-shared/imageViewer";
 import mediaHistory from "@toonflow/node-shared/mediaHistory";
 import eagleMenuItem from "@toonflow/node-shared/eagleMenuItem";
 
@@ -151,6 +151,7 @@ const fileInput = ref<HTMLInputElement>();
 const data = computed(() => node.data as { rotationDraft?: ImageRotation; model?: string; size?: string; ratio?: string });
 const { createRotation, creatingRotation } = useImageRotation();
 const rotationEditor = ref<InstanceType<typeof imageRotation>>();
+const collage = ref<InstanceType<typeof imageCollage>>();
 const gridSplit = ref<InstanceType<typeof imageGridSplit>>();
 const layerSplit = ref<InstanceType<typeof imageLayerSplit>>();
 const editorPreview = ref<HTMLElement>();
@@ -168,7 +169,7 @@ const multiAngleVisible = ref(false);
 const panorama = ref<InstanceType<typeof imagePanorama>>();
 const uploading = ref(false);
 const skeleton = ref<InstanceType<typeof nodeSkeleton>>();
-const previewVisible = ref(false);
+const mediaHistoryRef = ref<InstanceType<typeof mediaHistory>>();
 const smartEditToolbar = ref<HTMLElement>();
 const imageWidth = ref(0);
 const imagePreviewRatio = ref<number>();

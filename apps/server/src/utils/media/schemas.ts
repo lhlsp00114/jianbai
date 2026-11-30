@@ -34,6 +34,7 @@ export const imageGenerationSchema = z.strictObject({
 });
 export const videoGenerationSchema = z.strictObject({
   ...sharedFields,
+  prompt: z.string().trim().max(100000),
   ratio: z.union([z.literal("adaptive"), sharedFields.ratio]).optional(),
   referenceOrder: z.array(z.union([
     z.strictObject({ type: z.enum(["image", "video", "audio"]), index: z.number().int().min(0).max(63) }),

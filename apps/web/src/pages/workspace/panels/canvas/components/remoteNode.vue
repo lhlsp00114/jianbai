@@ -1,5 +1,5 @@
 <template>
-  <nodeSkeleton v-if="loading" loading :label="node.data.label || node.type" :handles="node.data.handles" :outputs="node.data.outputs" />
+  <nodeSkeleton v-if="loading" class="pendingNodeComponent" loading :label="node.data.label || node.type" :handles="node.data.handles" :outputs="node.data.outputs" />
   <component v-else-if="activeComponent && !runtimeError" :is="activeComponent" :key="revision" v-bind="$attrs" />
   <el-card v-else class="remoteNodeState failed" shadow="never" role="alert">
     <div class="stateHeader">

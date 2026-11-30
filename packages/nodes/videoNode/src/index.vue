@@ -7,11 +7,11 @@
     :resizeAspectRatio="previewUrl && videoPreviewSize ? videoPreviewSize.width / videoPreviewSize.height : undefined"
     selectionFrame
     topWidth="max-content"
-    fullscreenLabel="全屏播放"
+    fullscreenLabel="放大预览"
     :downloadUrl="exporting ? '' : previewUrl"
     :downloadName="outputFile?.url.split(/[\\/]/).at(-1)"
     :style="previewUrl && videoPreviewSize ? { width: `${videoPreviewSize.width + 6}px`, '--videoPreviewHeight': `${videoPreviewSize.height}px` } : { width: !outputFile && !exporting ? `${emptyMediaCardWidth}px` : undefined }"
-    @fullscreen="player?.enterFullscreen()">
+    @fullscreen="openPreview">
     <template v-if="videoResolution" #titleMeta><span :title="`${videoResolution} 像素`" :aria-label="`视频分辨率：${videoResolution}`">{{ videoResolution }}</span></template>
     <template #contextActions><eagleMenuItem :file="outputFile" /></template>
     <template #topActions>
@@ -19,6 +19,7 @@
       <el-button :icon="IconLayersSubtract" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('separate')">分离音视频</el-button>
       <el-button :icon="IconScissors" text :disabled="!outputFile || uploading || exporting || actions?.processing" @click.stop="actions?.open('trim')">截取片段</el-button>
       <el-button :icon="IconMovie" text :loading="actions?.creatingAnalysis" :disabled="!outputFile || uploading || exporting || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createFrameAnalysis()">逐帧拉片</el-button>
+      <el-button text disabled>更多</el-button>
     </template>
     <template #topRightActions>
       <el-dropdown trigger="click" placement="bottom-end" :disabled="!player?.ready || player?.capturing || uploading || exporting" @command="player?.captureFrame($event)">
@@ -41,6 +42,7 @@
         v-else-if="previewUrl"
         ref="player"
         :src="previewUrl"
+        :openPreview="openPreview"
         @loadedmetadata="resizeVideo" />
       <input ref="fileInput" class="fileInput" type="file" accept="video/*" aria-label="选择视频" :disabled="uploading || exporting" @change="uploadVideo" />
       <div v-if="!exporting && !outputs.video" class="emptyActions">
@@ -65,11 +67,13 @@
           @click.stop="selectAsset">从素材库选择</el-button>
       </div>
       <mediaHistory
-        v-if="node.selected"
+        ref="mediaHistoryRef"
+        :hideControls="!node.selected"
         mediaType="video"
         inline
         replaceable
         :current="outputFile"
+        :getVideoElement="player?.getVideoElement"
         :disabled="uploading || exporting || player?.capturing || actions?.processing"
         @open="skeleton?.focusNode()"
         @select="outputs.video = { dataType: 'VIDEO', value: $event }"
@@ -104,6 +108,8 @@ const fileInput = ref<HTMLInputElement>();
 const uploading = ref(false);
 const skeleton = ref<InstanceType<typeof nodeSkeleton>>();
 const player = ref<InstanceType<typeof videoPlayer>>();
+const mediaHistoryRef = ref<InstanceType<typeof mediaHistory>>();
+const openPreview = () => mediaHistoryRef.value?.openViewer();
 const actions = ref<InstanceType<typeof videoActions>>();
 const exportProgress = computed(() => (node.data as typeof node.data & { exportProgress?: number }).exportProgress);
 const exporting = computed(() => typeof exportProgress.value === "number");

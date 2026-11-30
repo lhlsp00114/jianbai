@@ -17,7 +17,7 @@
       <div class="sectionLabel">比例</div>
       <div class="ratioOptions" role="group" aria-label="图片比例">
         <el-button
-          v-for="item in ratios"
+          v-for="item in orderedRatios"
           :key="item"
           class="ratioButton"
           :disabled="disabled || fixedOutputSize"
@@ -45,6 +45,8 @@ import type { NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
 import modelForm from "./modelForm.vue";
 
 const props = defineProps<{ sizes: string[]; ratios: string[]; model?: NodeMediaModel; disabled?: boolean }>();
+const orderedRatios = computed(() => props.ratios.includes("auto")
+  ? ["auto", ...props.ratios.filter(item => item !== "auto")] : props.ratios);
 const settingsSurfaceId = `imageSettings${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
 // 下拉菜单传送到面板内部，必须等目标元素挂载后再创建表单。
 const settingsSurface = ref<HTMLElement>();

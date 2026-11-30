@@ -47,6 +47,7 @@
     "@toonflow/node-image-generation": "workspace:*",
     "@toonflow/node-shared": "workspace:*",
     "@toonflow/node-video": "workspace:*",
+    "@toonflow/node-video-generation": "workspace:*",
     "@toonflow/nodes-scaffold": "workspace:*",
     "@toonflow/plugin-server": "workspace:*",
     "@toonflow/providers": "workspace:*",

@@ -209,7 +209,7 @@ onUnmounted(() => {
 
     h2 {
       margin: 0;
-      font-size: 22px;
+      font-size: 18px;
       font-weight: 600;
       line-height: 1.5;
     }
@@ -228,10 +228,10 @@ onUnmounted(() => {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin: 20px 0 24px;
+    margin: 10px 0 14px;
 
     button {
-      padding: 9px 12px;
+      padding: 6px 10px;
       border: 0;
       border-radius: var(--ui-radius-large);
       background: transparent;

@@ -71,10 +71,8 @@ body,
 }
 
 .workspacePage :is(
-  .workspaceMenu > .el-card,
-  .canvasMenu,
-  .balanceCard,
-  .canvasControlsCard,
+  .workspaceMenu:not(.minimal) > .el-card,
+  .canvasMenu:not(.sharedProjectMenu),
   .panelSwitcher,
   .toolMenu,
   .sideToolbar,
@@ -89,6 +87,8 @@ body,
 
 .workspacePage {
   --nodeToolbarGap: 6px;
+  --workspaceChromeSurface: color-mix(in srgb, var(--el-bg-color-overlay) 82%, var(--el-bg-color));
+  --workspaceChromeDivider: color-mix(in srgb, var(--el-text-color-secondary) 18%, transparent);
 
   .nodeSkeleton:not(.documentNode) {
     // 右键菜单使用虚拟锚点，空的下拉外壳不应在标题上方占一行。

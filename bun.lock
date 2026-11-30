@@ -130,6 +130,7 @@
         "@toonflow/node-shared": "workspace:*",
         "@toonflow/node-text": "workspace:*",
         "@toonflow/node-video": "workspace:*",
+        "@toonflow/node-video-generation": "workspace:*",
         "@toonflow/nodes-scaffold": "workspace:*",
         "@toonflow/plugin-server": "workspace:*",
         "@toonflow/provider-web": "workspace:*",

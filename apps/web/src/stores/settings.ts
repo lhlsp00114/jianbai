@@ -195,12 +195,13 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
     const patch = update?.(settings.value);
     if (update && !patch) return false;
     const requestedSettings = { ...settings.value, ...patch };
+    if (!patch || !Object.hasOwn(patch, "mediaKeyGroups")) delete requestedSettings.mediaKeyGroups;
     const requestedMultiTenantVersion = multiTenantVersion;
     const providerFields = ["customProviders", "mediaProviderConfigs", "toonflowProvider"] as const;
     const requestedProviders = providerFields.map(field => JSON.stringify(requestedSettings[field]));
     const requestedNodeMenu = JSON.stringify(((patch?.general ?? settings.value.general) as { nodeMenu?: unknown } | undefined)?.nodeMenu);
-    const { data, headers } = await axios.put<{ code: number; data: { customProviders?: CustomProvider[]; mediaProviderConfigs?: Record<string, unknown>; toonflowProvider?: CustomProvider | null; nodeMenu?: StoredNodeMenuItem[] | null; aiModels?: ResolvedAiModel[]; multiTenantEnabled?: boolean } | null }>(
-      "/api/settings/save", { settings: requestedSettings, ...(settingsRevision === undefined ? {} : { expectedRevision: settingsRevision }) }, { signal, headers: { "x-toonflow-workspace": "1" } },
+    const { data, headers } = await axios.put<{ code: number; data: { mediaKeyRevision?: number; mediaKeyGroups?: unknown[]; customProviders?: CustomProvider[]; mediaProviderConfigs?: Record<string, unknown>; toonflowProvider?: CustomProvider | null; nodeMenu?: StoredNodeMenuItem[] | null; aiModels?: ResolvedAiModel[]; multiTenantEnabled?: boolean } | null }>(
+      "/api/settings/save", { settings: requestedSettings, ...(requestedSettings.mediaKeyGroups === undefined ? {} : { expectedKeyRevision: settings.value.mediaKeyRevision ?? 0 }), ...(settingsRevision === undefined ? {} : { expectedRevision: settingsRevision }) }, { signal, headers: { "x-toonflow-workspace": "1" } },
     );
     signal?.throwIfAborted();
     if (data.code !== 200) throw new Error("保存设置失败");
@@ -210,6 +211,10 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
     }
     const savedPatch = { ...patch };
     delete savedPatch.multiTenantEnabled;
+    if (Object.hasOwn(savedPatch, "mediaKeyGroups")) {
+      savedPatch.mediaKeyGroups = data.data?.mediaKeyGroups ?? [];
+      savedPatch.mediaKeyRevision = data.data?.mediaKeyRevision ?? 0;
+    }
     providerFields.forEach((field, index) => {
       const value = data.data?.[field];
       const current = JSON.stringify(settings.value[field]);
@@ -234,8 +239,8 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
       } finally { applyingSettings = false; }
     }
     const accountChanged = Object.hasOwn(savedPatch, "toonflowProvider") || Object.hasOwn(savedPatch, "toonflowAccount");
-    if (accountChanged || Object.hasOwn(savedPatch, "customProviders")) invalidateNodeModels("language");
-    if (accountChanged) invalidateNodeModels("media");
+    if (accountChanged || Object.hasOwn(savedPatch, "customProviders") || Object.hasOwn(savedPatch, "mediaKeyGroups")) invalidateNodeModels("language");
+    if (accountChanged || Object.hasOwn(savedPatch, "mediaKeyGroups")) invalidateNodeModels("media");
     if (accountChanged || Object.hasOwn(savedPatch, "mediaProviderConfigs")) {
       window.dispatchEvent(new Event("toonflow:provider-config-changed"));
     }

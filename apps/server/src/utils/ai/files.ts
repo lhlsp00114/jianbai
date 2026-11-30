@@ -140,7 +140,7 @@ export function getUnsupportedFileText(provider: FileProvider, file: { path: str
   return adapters.find(adapter => adapter.accepts(provider))?.unsupported(file);
 }
 
-export function createFileTransport(provider: FileProvider, options: { fetch?: typeof fetch; signal?: AbortSignal } = {}): { prepare(payload: unknown): Promise<void>; fetch: typeof fetch } {
+export function createFileTransport(provider: FileProvider, options: { fetch?: typeof fetch; signal?: AbortSignal; forwardVideo?: boolean } = {}): { prepare(payload: unknown): Promise<void>; fetch: typeof fetch } {
   const fetchRequest = options.fetch ?? globalThis.fetch;
   const request = Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     // 按 Request 接口读取，兼容原生和 Undici 实例；init.signal 覆盖原请求，整轮取消始终保留。
@@ -213,7 +213,7 @@ export function createFileTransport(provider: FileProvider, options: { fetch?: t
     let totalBytes = 0;
     let imageCount = 0;
     for (const file of files) {
-      const unsupported = adapter!.unsupported({ path: "", mimeType: file.mimeType });
+      const unsupported = !options.forwardVideo && adapter!.unsupported({ path: "", mimeType: file.mimeType });
       if (unsupported) { file.offload(unsupported); continue; }
       if (!file.mimeType.toLowerCase().startsWith("image/")) continue;
       const data = file.data.replace(/\s/g, "");

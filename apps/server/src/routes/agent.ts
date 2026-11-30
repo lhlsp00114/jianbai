@@ -8,6 +8,7 @@ import { translateError, translateMessage } from "@/lib/i18n";
 import { thinkingLevels } from "@/lib/modelReasoning";
 import { getAgentModelConfiguration } from "@/agent/runtime/model";
 
+const preferredModel = z.strictObject({ providerId: z.string().min(1).max(256), modelId: z.string().min(1).max(512) });
 const inputSchema = z.object({
   prompt: z.string().trim(), directory: z.string().min(1),
   runId: z.uuid().optional(),
@@ -17,6 +18,10 @@ const inputSchema = z.object({
   providerId: z.string().min(1), modelId: z.string().min(1),
   thinkingLevel: z.enum(thinkingLevels).optional(),
   generationMode: z.enum(["ask", "auto"]).optional(),
+  generationPreferences: z.strictObject({
+    image: preferredModel.extend({ ratio: z.string().max(64).optional(), size: z.string().max(64).optional() }).optional(),
+    video: preferredModel.extend({ ratio: z.string().max(64).optional(), resolution: z.string().max(64).optional(), duration: z.number().positive().optional() }).optional(),
+  }).optional(),
   sessionFile: z.string().regex(/^[\w-]+\.jsonl$/).optional(),
   resendFrom: z.string().min(1).max(128).optional(),
   streamingBehavior: z.enum(["steer", "followUp"]).optional(),

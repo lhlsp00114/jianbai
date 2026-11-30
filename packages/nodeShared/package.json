@@ -20,6 +20,7 @@
     "./pcmPreview": "./src/pcmPreview.ts",
     "./promptInput": "./src/components/promptInput.vue",
     "./promptPresets": "./src/components/promptPresets.vue",
+    "./generationPresets": "./src/generationPresets.ts",
     "./generationPromptPanel": "./src/components/generationPromptPanel.vue",
     "./compositionPrompts": "./src/compositionPrompts.ts",
     "./stylePresets": "./src/stylePresets.ts",

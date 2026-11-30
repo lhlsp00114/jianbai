@@ -1,41 +1,43 @@
 import { panoramaPromptPresets, readPanoramaPromptInstruction } from "@toonflow/node-image/panoramaPrompt";
+import { commonGenerationPresetGroup, commonGenerationPresets, defineGenerationPresets, readGenerationPresetInstruction } from "@toonflow/node-shared/generationPresets";
 import { IconBooks, IconMovie, IconLayoutGrid, IconClockPlus, IconClockMinus, IconUserCircle, IconPhotoEdit, IconCamera, IconUserScan, IconFaceId, IconUser, IconStack2, IconPackage, IconPanoramaHorizontal } from "@tabler/icons-vue";
 
-export const imagePromptPresetColumns = [["分镜叙事", "质感调节"], ["空间与机位", "设定图"]] as const;
+export const imagePromptPresetColumns = [["分镜叙事", "质感调节"], ["空间与机位", "设定图", commonGenerationPresetGroup]] as const;
 
 export const imagePromptPresets = [
   ...panoramaPromptPresets.map(preset => ({ ...preset, group: "空间与机位", icon: IconPanoramaHorizontal })),
-  ...[
+  ...commonGenerationPresets,
+  ...defineGenerationPresets([
     {
       id: "blockingStoryboard",
       group: "分镜叙事",
       icon: IconBooks,
       label: "调度故事板",
-      description: "展示人物走位与镜头调度",
-      prompt: "根据参考图片和补充描述，生成一张包含六个连续镜头的调度故事板，按两行三列排列，阅读顺序从左到右、从上到下。用全景、中景和近景交代人物位置、行动路线、视线关系与镜头调度，遵守同一场景的空间关系和动作轴线。保持人物身份、服装、道具、光线与画风一致，镜头之间有清晰的动作衔接；画面中不添加文字、箭头或水印。",
+      description: "参考图 → 六格走位、视线和场景调度",
+      prompt: "用参考图中的角色和场景制作一张两行三列的调度故事板，按从左到右、从上到下的顺序阅读。先用全景交代人物和地点，再用中近景呈现走位、视线与动作衔接。保持角色、服装和道具一致，人物的行进方向和相对位置在各格之间连续。用画面交代调度，版面只保留六格镜头。",
     },
     {
       id: "storyboard",
       group: "分镜叙事",
       icon: IconMovie,
       label: "故事板",
-      description: "将画面与描述整理成六格叙事",
+      description: "参考图和事件描述 → 有起因和结果的六格故事",
       prompt: "根据参考图片和补充描述，生成一张两行三列的六格故事板。按从左到右、从上到下的顺序，依次呈现环境建立、人物状态、事件触发、行动发展、关键反应和收束镜头，形成完整且自然的短场景。保持角色身份、外貌、服装、场景、道具和视觉风格一致，合理变化景别与构图；不用文字代替叙事，不添加对白、字幕或水印。",
     },
     {
       id: "continuousStoryboard25",
       group: "分镜叙事",
       icon: IconMovie,
-      label: "25宫格连贯分镜",
-      description: "生成五行五列的连续分镜图",
-      prompt: "以参考图片为视觉依据，结合补充描述，将同一段场景扩展为一张五行五列、恰好25格的连贯分镜图。按从左到右、从上到下的顺序推进剧情，围绕同一个主要事件安排建立、发展、转折和收束，避免重复同一画面。人物身份、服装、道具、环境和光线保持连贯，动作、视线与空间位置合理衔接，穿插远景、中景、近景和细节镜头。每格尺寸一致、边界清晰，不添加编号、文字、字幕或水印。",
+      label: "25宫格分镜草稿",
+      description: "参考图和事件描述 → 五行五列的镜头草稿",
+      prompt: "生成一张五行五列的分镜草稿，每格等大且分隔清晰。沿用参考图的角色、场景和道具，按从左到右、从上到下的顺序展开同一事件。用简洁的轮廓和姿态突出每格的主要动作，按起因、发展、转折和收束组织画面。版面只保留分镜画格。",
     },
     {
       id: "storyProgression4",
       group: "分镜叙事",
       icon: IconLayoutGrid,
       label: "剧情推演四宫格",
-      description: "围绕当前场景推进四个镜头",
+      description: "参考图 → 从当前画面向后推进四格",
       prompt: "根据参考图片和补充描述，生成一张两行两列的四宫格剧情推演图。第一格承接当前画面的状态，第二格展示随后发生的动作，第三格展示事件带来的变化或反应，第四格自然收束。按从左到右、从上到下阅读，保持同一人物、服装、环境、道具和画风一致，动作与空间关系连贯，不突然引入无关角色或场景，不添加文字、编号或水印。",
     },
     {
@@ -66,16 +68,16 @@ export const imagePromptPresets = [
       id: "cinematicLighting",
       group: "质感调节",
       icon: IconPhotoEdit,
-      label: "电影级光影校正",
+      label: "光影与色彩校正",
       description: "优化光线层次与整体色彩",
-      prompt: "对参考图片进行电影感的光影与色彩校正，保留原有主体、构图、姿态、场景和视觉风格。根据现有光源方向协调主光、环境光与阴影，改善高光过曝和暗部死黑，增加自然的明暗层次、色彩分离与空间纵深，保持肤色和材质可信。避免过度饱和、强烈HDR、无依据的光源和夸张光效，不添加物体、文字或水印。",
+      prompt: "沿用参考图的光源方向，压低过亮的高光，提起阴影中的细节，让明暗过渡自然。保持人物肤色、物体固有色和材质，保留原有主体、构图、姿态与场景。输出一张校正后的画面。",
     },
     {
       id: "multiCamera9",
       group: "空间与机位",
       icon: IconCamera,
       label: "多机位九宫格",
-      description: "从九个机位观察同一场景",
+      description: "参考图 → 推演同一瞬间的九个视角",
       prompt: "根据参考图片重建同一场景，输出一张三行三列的多机位九宫格图。九格依次采用正面、左前方、右前方、左侧、右侧、后方、低机位、高机位和局部特写，保持人物动作处于同一时刻。所有视角中的人物身份、服装、道具、材质、光线与空间关系一致，合理补全不可见区域，避免镜像替代机位变化。每格尺寸一致、构图清晰，不添加机位标注、文字或水印。",
     },
     {
@@ -83,7 +85,7 @@ export const imagePromptPresets = [
       group: "设定图",
       icon: IconUserScan,
       label: "角色三视图",
-      description: "统一角色正面、侧面与背面",
+      description: "角色参考图 → 对齐的正面、侧面和背面",
       prompt: "依据参考图片中的主要角色，生成同一角色的全身三视图设定图，在一张图中从左到右排列正面、侧面、背面。三个人物站姿自然、比例和高度一致、脚底对齐，完整显示头部到脚部。严格保持角色身份、体型、发型、服装结构、配饰、材质、配色和原有画风一致，合理补全未显示部分。采用干净的中性背景与均匀照明，不加入透视夸张、无关道具、文字或水印。",
     },
     {
@@ -118,20 +120,12 @@ export const imagePromptPresets = [
       description: "呈现产品多视角与材质细节",
       prompt: "根据参考图片中的主要产品和补充描述，生成一张产品设定图。以产品四分之三视角为主画面，辅以正面、侧面、背面视图和一个关键结构或材质的近景。各视角保持同一产品的外形、尺寸比例、结构、配件、材质、配色及已有标识一致，不虚构额外功能或零件。采用干净的中性背景和统一的柔和照明，排版清晰，不新增宣传文案、尺寸标注或水印。",
     },
-  ].map(preset => ({ ...preset, value: `{{preset ${preset.id}}}` })),
+  ]),
 ];
 
 export function readImagePresetPrompt(stores: unknown, id: string): string {
   const preset = imagePromptPresets.find(item => item.id === id);
   if (!preset) throw new Error("未知的内置提示词");
   if ("mode" in preset) return readPanoramaPromptInstruction(stores, preset.mode);
-  if (stores === undefined) return preset.prompt;
-  if (!stores || typeof stores !== "object" || Array.isArray(stores)) throw new Error("内置提示词设置格式错误");
-  const instructions = (stores as Record<string, unknown>).nodeInstructions;
-  if (instructions === undefined) return preset.prompt;
-  if (!instructions || typeof instructions !== "object" || Array.isArray(instructions)) throw new Error("内置提示词设置格式错误");
-  const value = (instructions as Record<string, unknown>)[id];
-  if (value === undefined) return preset.prompt;
-  if (typeof value !== "string" || !value.trim() || value.length > 16000) throw new Error("内置提示词必须是 1–16000 字符的非空文本");
-  return value;
+  return readGenerationPresetInstruction(stores, preset);
 }

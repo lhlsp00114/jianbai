@@ -244,6 +244,8 @@ interface ProviderDefinition<TRules extends readonly ProviderFormRule[] = readon
    * 提供此字段后可手动获取模型列表。
    */
   modelsUrl?: string;
+  /** 按顺序匹配模型列表中的 ID，为缺少能力描述的媒体模型提供默认配置。 */
+  modelPatterns?: { pattern: string; defaults: Omit<ProviderModel, "id" | "label"> }[];
   protocol?: "openai-completions" | "openai-responses" | "anthropic-messages";
   /** 厂商说明的 Markdown 内容。 */
   readme?: string;

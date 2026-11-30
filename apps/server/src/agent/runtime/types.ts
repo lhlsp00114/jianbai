@@ -2,6 +2,9 @@ import type { CanvasToolCall, QuestionRequest, ToolCall } from "@toonflow/tools-
 import type { ThinkingLevel } from "../../lib/modelReasoning";
 
 export type AgentGenerationMode = "ask" | "auto";
+export type GenerationPreferences = Partial<Record<"image" | "video", {
+  providerId: string; modelId: string; ratio?: string; size?: string; resolution?: string; duration?: number;
+}>>;
 
 export type AgentToolCall = ToolCall & { question?: QuestionRequest & { callId: string } };
 

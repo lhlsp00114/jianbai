@@ -4,7 +4,7 @@
       <projectCover :directory="project.directory" />
       <span class="projectInfo">
         <span class="projectName" :title="project.name">{{ project.name }}</span>
-        <span class="projectTime">最近打开 {{ new Date(project.lastOpenedAt).toLocaleString(locale, { hour12: false }) }}</span>
+        <span class="projectTime">最近打开 {{ dateOnly ? new Date(project.lastOpenedAt).toLocaleDateString(locale) : new Date(project.lastOpenedAt).toLocaleString(locale, { hour12: false }) }}</span>
       </span>
     </button>
     <el-dropdown v-if="$slots.actions" class="projectActions" :class="{ actionsVisible: menuVisible || actionsLoading }" trigger="click" placement="bottom-end" :showArrow="false" :disabled="disabled" @visibleChange="menuVisible = $event">
@@ -29,6 +29,7 @@ import projectCover from "./projectCover.vue";
 withDefaults(defineProps<{
   project: Project;
   disabled?: boolean;
+  dateOnly?: boolean;
   actionLabel?: string;
   actionsLoading?: boolean;
 }>(), { actionLabel: "打开项目" });

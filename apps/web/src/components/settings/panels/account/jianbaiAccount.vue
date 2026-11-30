@@ -84,8 +84,11 @@
                 </template>
               </div>
               <footer>
-                <el-button :disabled="!!activatingRoute" @click="editingRoute = route.id; keyDialogVisible = true">{{ jianbaiRouteConfig.routeKeys[route.id] ? "更新密钥" : "填写密钥" }}</el-button>
-                <el-button :class="{ enabledRoute: jianbaiRouteConfig.activeRoute === route.id && jianbaiRouteConfig.routeKeys[route.id] }" type="primary" :loading="activatingRoute === route.id" :disabled="!!activatingRoute || !jianbaiRouteConfig.routeKeys[route.id] || jianbaiRouteConfig.activeRoute === route.id" @click="activateRoute(route.id)">{{ jianbaiRouteConfig.activeRoute === route.id && jianbaiRouteConfig.routeKeys[route.id] ? "已启用" : "启用线路" }}</el-button>
+                <div class="credentialActions">
+                  <el-button :disabled="routeBusy" @click="editingRoute = route.id; keyDialogVisible = true">{{ jianbaiRouteConfig.routeKeys[route.id] ? "更新密钥" : "填写密钥" }}</el-button>
+                  <el-button v-if="jianbaiRouteConfig.routeKeys[route.id]" link type="danger" :loading="removingRoute === route.id" :disabled="routeBusy" @click="confirmRemoveKey(route)">删除密钥</el-button>
+                </div>
+                <el-button :class="{ enabledRoute: jianbaiRouteConfig.activeRoute === route.id && jianbaiRouteConfig.routeKeys[route.id] }" type="primary" :loading="activatingRoute === route.id" :disabled="routeBusy || !jianbaiRouteConfig.routeKeys[route.id] || jianbaiRouteConfig.activeRoute === route.id" @click="activateRoute(route.id)">{{ jianbaiRouteConfig.activeRoute === route.id && jianbaiRouteConfig.routeKeys[route.id] ? "已启用" : "启用线路" }}</el-button>
               </footer>
             </article>
           </div>
@@ -138,11 +141,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import http from "@/lib/http";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { modelIcon } from "@toonflow/model-icons";
 import { writeClipboardText } from "@/lib/clipboard";
 import { multiTenantEnabled } from "@/stores/settings";
-import { jianbaiRoutes, jianbaiRouteConfig, saveJianbaiRoute, type JianbaiRouteId, jianbaiDashboard, jianbaiMediaKey, jianbaiTextConnected, jianbaiTextProvider, type JianbaiBalance, type JianbaiUsage } from "@/lib/jianbaiAccount";
+import { jianbaiRoutes, jianbaiRouteConfig, saveJianbaiRoute, removeJianbaiRouteKey, type JianbaiRouteId, jianbaiDashboard, jianbaiMediaKey, jianbaiTextConnected, jianbaiTextProvider, type JianbaiBalance, type JianbaiUsage } from "@/lib/jianbaiAccount";
 import jianbaiKeyForm from "../../jianbaiKeyForm.vue";
 import logoUrl from "@toonflow/assets/jianbaiLogo.svg";
 import { IconExternalLink, IconRefresh, IconWallet, IconChartBar, IconArrowDownLeft, IconKey, IconCreditCard, IconSearch, IconCopy, IconEye, IconEyeOff, IconChevronRight, IconSparkles, IconCurrencyDollar, IconShieldCheck, IconBolt, IconDiamond } from "@tabler/icons-vue";
@@ -163,6 +166,8 @@ const keyDialogVisible = ref(false);
 const editingRoute = ref<JianbaiRouteId>("smart");
 const visibleRoute = ref<JianbaiRouteId>();
 const activatingRoute = ref<JianbaiRouteId>();
+const removingRoute = ref<JianbaiRouteId>();
+const routeBusy = computed(() => !!(activatingRoute.value || removingRoute.value));
 const routeIcons = { smart: IconSparkles, price: IconCurrencyDollar, stable: IconShieldCheck, speed: IconBolt, quality: IconDiamond };
 watch([accountTab, () => props.visible, jianbaiMediaKey], () => { visibleRoute.value = undefined; });
 async function copyKey(routeId: JianbaiRouteId) {
@@ -170,12 +175,33 @@ async function copyKey(routeId: JianbaiRouteId) {
   catch { ElMessage.error("复制失败，请重试"); }
 }
 async function activateRoute(routeId: JianbaiRouteId) {
-  if (activatingRoute.value) return;
+  if (routeBusy.value) return;
   activatingRoute.value = routeId;
   try {
     if (await saveJianbaiRoute(routeId, jianbaiRouteConfig.value.routeKeys[routeId], true)) ElMessage.success("线路已启用");
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : "启用失败，请重试"); }
   finally { activatingRoute.value = undefined; }
+}
+
+async function confirmRemoveKey(route: typeof jianbaiRoutes[number]) {
+  const key = jianbaiRouteConfig.value.routeKeys[route.id];
+  if (routeBusy.value || !key) return;
+  removingRoute.value = route.id;
+  try {
+    const active = jianbaiRouteConfig.value.activeRoute === route.id;
+    await ElMessageBox.confirm(
+      `确定从本应用删除“${route.label}”的密钥吗？${active ? "删除后将停用当前线路，可手动启用其他已配置的线路。" : ""}`,
+      "删除密钥",
+      { confirmButtonText: "删除", cancelButtonText: "取消", confirmButtonType: "danger", type: "warning" },
+    );
+    if (visibleRoute.value === route.id) visibleRoute.value = undefined;
+    if (await removeJianbaiRouteKey(route.id, key)) ElMessage.success("密钥已删除");
+  } catch (error) {
+    if (error === "cancel" || error === "close") return;
+    ElMessage.error(error instanceof Error ? error.message : "删除失败，请重试");
+  } finally {
+    removingRoute.value = undefined;
+  }
 }
 const detailsVisible = ref(false);
 const selectedModel = ref<(CatalogModel & { abilities: string[]; qualities: string[] })>();
@@ -347,7 +373,9 @@ onBeforeUnmount(() => { controller?.abort(); modelsController?.abort(); });
         }
         p { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.7; margin: 12px 0 18px; }
         .routeCredential { display: flex; align-items: center; gap: 8px; min-height: 32px; code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--el-text-color-secondary); font-size: 12px; } .el-button + .el-button { margin-left: 0; } }
-        footer { display: flex; justify-content: space-between; gap: 12px; padding-top: 16px; margin-top: 12px; border-top: 1px solid var(--el-border-color-lighter);
+        footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; padding-top: 16px; margin-top: 12px; border-top: 1px solid var(--el-border-color-lighter);
+          .credentialActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+          .el-button + .el-button { margin-left: 0; }
           .enabledRoute.is-disabled { color: var(--el-color-white); background: var(--el-color-success); border-color: var(--el-color-success); opacity: 1; }
         }
       }

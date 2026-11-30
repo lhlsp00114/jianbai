@@ -295,7 +295,6 @@ function handleKeydown(event: KeyboardEvent) {
       .providerModelSelect { flex: 0 1 210px; width: 210px; min-width: 0; }
       .modelSelect {
         .el-select__wrapper, .el-input__wrapper {
-          min-height: 30px;
           padding: 0 8px;
           border-radius: 6px;
           font-size: 12px;

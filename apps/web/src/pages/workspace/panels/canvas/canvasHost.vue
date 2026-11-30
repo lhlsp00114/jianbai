@@ -44,6 +44,7 @@ const agentVisible = defineModel<boolean>("agentVisible", { required: true });
 type CanvasInstance = InstanceType<typeof canvasPanel>;
 const entries = shallowRef<{ key: string; fileName?: string }[]>([{ key: crypto.randomUUID() }]);
 const activeKey = ref(entries.value[0]!.key);
+let activationRequest = 0;
 const instances = shallowReactive(new Map<string, CanvasInstance>());
 const activeInstance = computed(() => instances.get(activeKey.value));
 const canvasId = computed(() => activeInstance.value?.canvasId ?? "");
@@ -91,6 +92,7 @@ function canonicalCanvasPath(path: string) {
 async function ensureCanvas(fileName: string, signal?: AbortSignal, activate = false) {
   const callSignal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(120000), ...(signal ? [signal] : [])]);
   callSignal.throwIfAborted();
+  const request = activate ? ++activationRequest : undefined;
   fileName = relativePath(fileName);
   if (!canvases.value.length && entries.value.some(entry => entry.fileName === undefined)) {
     await waitForControlValue(() => activeInstance.value?.canvasListReady || activeInstance.value?.loadError || undefined, callSignal);
@@ -107,14 +109,12 @@ async function ensureCanvas(fileName: string, signal?: AbortSignal, activate = f
     fileName = canonicalCanvasPath(fileName);
     if (!canvases.value.some(canvas => canvas.id === fileName)) canvases.value = [...canvases.value, { id: fileName, name: canvasName(fileName) }];
   }
-  const previousKey = activeKey.value;
   let entry = entries.value.find(item => instances.get(item.key)?.canvasId === fileName || (!instances.get(item.key)?.canvasId && item.fileName === fileName));
   if (!entry) {
     // ACT: 已打开的画布保留至退出工作区，避免卸载后台节点任务；大量画布时可按任务引用回收空闲实例。
     entry = { key: crypto.randomUUID(), fileName };
     entries.value = [...entries.value, entry];
   }
-  if (activate) activeKey.value = entry.key;
   const key = entry.key;
   try {
     const panel = await waitForControlValue(() => {
@@ -122,9 +122,15 @@ async function ensureCanvas(fileName: string, signal?: AbortSignal, activate = f
       return instance?.canvasReady || instance?.loadError ? instance : undefined;
     }, callSignal);
     if (panel.loadError) throw new Error(panel.loadError);
+    callSignal.throwIfAborted();
+    if (request !== undefined) {
+      if (fileActionBusy.value || request !== activationRequest || !entries.value.some(entry => entry.key === key)) {
+        throw new Error("画布切换已取消");
+      }
+      activeKey.value = key;
+    }
     return panel;
   } catch (error) {
-    if (activate && activeKey.value === key) activeKey.value = previousKey;
     if (!instances.get(key)?.canvasId) entries.value = entries.value.filter(item => item.key !== key);
     throw error;
   }
@@ -276,6 +282,7 @@ async function performFileAction(directory: string, action: "copy" | "rename" | 
   }
   if (target) target = relativePath(target);
   fileActionBusy.value = true;
+  ++activationRequest;
   try {
     if (nodeId) {
       const panel = await ensureCanvas(path);
@@ -289,6 +296,7 @@ async function performFileAction(directory: string, action: "copy" | "rename" | 
     if (action === "rename" || action === "move") checkNodeResources(path);
     const files = useWorkspaceFiles(directory);
     const deletingPanels = new Set<CanvasInstance>();
+    let replacementKey: string | undefined;
     if (action === "delete") {
       const stored = await readCanvasFiles(files, path);
       checkDirectory(directory);
@@ -296,21 +304,18 @@ async function performFileAction(directory: string, action: "copy" | "rename" | 
         const replacement = await findRemainingCanvas(files, path, lifetime.signal);
         checkDirectory(directory);
         if (!replacement) throw new Error("项目里需要保留至少一个画布。你可以先新建一个，再删除这个画布。");
-        if (!canvases.value.some(canvas => canvas.id === replacement.id)) canvases.value = [...canvases.value, replacement];
+        if (containsPath(path, canvasId.value)) {
+          const panel = await ensureCanvas(replacement.id);
+          checkDirectory(directory);
+          replacementKey = entries.value.find(entry => instances.get(entry.key) === panel)?.key;
+          if (!replacementKey) throw new Error("画布尚未就绪");
+        }
       }
       for (const canvas of stored) {
         deletingPanels.add(await ensureCanvas(canvas.id));
         checkDirectory(directory);
       }
       for (const panel of instances.values()) if (panel.canvasId && containsPath(path, panel.canvasId)) deletingPanels.add(panel);
-    }
-    const removed = action === "delete" ? canvases.value.filter(canvas => containsPath(path, canvas.id)) : [];
-    if (removed.length) {
-      const replacement = canvases.value.find(canvas => !removed.includes(canvas));
-      if (replacement && !entries.value.some(entry => {
-        const id = instances.get(entry.key)?.canvasId;
-        return id && !containsPath(path, id);
-      })) await ensureCanvas(replacement.id);
     }
     await flushSave(async () => {
       checkDirectory(directory);
@@ -342,6 +347,7 @@ async function performFileAction(directory: string, action: "copy" | "rename" | 
         }
         await files.remove(path, true);
         checkDirectory(directory);
+        if (replacementKey) activeKey.value = replacementKey;
         // 共享列表移除会同步取消匹配实例的保存；只删除所选路径，不连带清理画布的素材。
         canvases.value = canvases.value.filter(canvas => !affected.includes(canvas));
         await nextTick();

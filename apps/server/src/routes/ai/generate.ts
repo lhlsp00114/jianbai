@@ -93,7 +93,7 @@ export default Router().post("/", validateFields(inputSchema.shape), async (req,
     if (configured.route) deadline = setTimeout(() => controller.abort(new Error("模型请求失败，请稍后重试")), 5 * 60 * 1000);
     const directory = input.references?.some(item => item.dataType !== "STRING")
       ? await u.workspace.resolveWorkspace(req, input.directory ?? "") : undefined;
-    const references = await u.ai.readAiReferences(directory, input.references ?? [], controller.signal, configured.provider);
+    const references = await u.ai.readAiReferences(directory, input.references ?? [], controller.signal);
     controller.signal.throwIfAborted();
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" });
     res.flushHeaders();

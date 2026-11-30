@@ -35,10 +35,18 @@
         <div v-if="voiceText" class="voiceTranscript">{{ voiceText }}</div>
       </div>
     </div>
-    <teleport v-for="target in draftMentionTargets" :key="target.key" :to="target.element"><mentionThumbnail v-bind="mentionThumbnailProps(target.mention)" :directory="directory"><icon-photo :size="14" /></mentionThumbnail></teleport>
+    <teleport v-for="target in draftMentionTargets" :key="target.key" :to="target.element">
+      <mentionThumbnail v-bind="mentionThumbnailProps(target.mention)" :directory="directory">
+        <icon-music v-if="target.mention.dataType === 'AUDIO'" :size="16" />
+        <icon-video v-else-if="target.mention.dataType === 'VIDEO'" :size="16" />
+        <icon-photo v-else :size="16" />
+      </mentionThumbnail>
+      <button class="removeMention" type="button" :disabled="locked" :aria-label="t`移除 ${mentionName(target.mention)}`" :title="translate('移除引用')" @pointerdown.stop @mousedown.stop.prevent @keydown.stop @click.stop="removeDraftMention(target.mention.id)">
+        <icon-x :size="10" />
+      </button>
+    </teleport>
     <mentionContent ref="draftMentionPreview" :mentions="draftMentions" :directory="directory" removable @remove="removeDraftMention" />
-    <div class="senderActions">
-      <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" iconOnly :active="active" :disabled="disabled || running || submitting || voiceActive" />
+    <div class="senderTools">
       <input ref="attachmentInput" type="file" :accept="attachmentAccept" multiple hidden :disabled="locked || running" @change="selectAttachments" />
       <el-dropdown trigger="click" placement="top-start" :showArrow="false" :disabled="locked || running" popperClass="agentAttachmentMenu" @command="chooseAttachmentSource">
         <el-button text circle :disabled="locked || running" aria-label="添加附件" :title="running ? '生成期间仅支持发送文字' : '添加附件'" @mousedown.prevent><icon-plus :size="16" /></el-button>
@@ -72,6 +80,10 @@
         </template>
       </el-dropdown>
       <el-button class="voiceButton" :class="{ voiceActive }" text circle :disabled="!voiceSupported || (!voiceActive && locked)" :aria-label="voiceButtonLabel" :aria-pressed="voiceActive" :title="voiceButtonLabel" @click="voiceActive ? cancelVoiceInput() : startVoiceInput()"><icon-microphone :size="18" /></el-button>
+    </div>
+    <div class="senderActions">
+      <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" directSelect :active="active" :disabled="disabled || running || submitting || voiceActive" />
+      <generationPreferences ref="preferences" :disabled="locked || running" />
       <contextUsagePopover v-model:visible="contextMenuVisible" :usage="contextUsage" :stats="stats" :contextWindow="contextWindow" :disabled="voiceActive" />
       <el-button v-if="running" class="stopButton" text circle :disabled="stopping" aria-label="停止生成" title="停止生成" @click="emit('stop')"><icon-player-stop-filled :size="14" /></el-button>
       <el-button class="sendButton" type="primary" circle :disabled="locked || (running && !!editingId)" :aria-label="sendLabel" :title="sendTitle" @click="submitDraft()"><icon-arrow-up :size="16" /></el-button>
@@ -82,7 +94,7 @@
 <script setup lang="ts">
 import { locale, t, translate } from "@toonflow/i18n/vue";
 import { computed, inject, ref, shallowRef, watch } from "vue";
-import { IconArrowUp, IconCheck, IconChevronDown, IconFolder, IconInfinity, IconMessageCircle, IconMicrophone, IconPaperclip, IconPhoto, IconPlayerStopFilled, IconPlus, IconSelect } from "@tabler/icons-vue";
+import { IconArrowUp, IconCheck, IconChevronDown, IconFolder, IconInfinity, IconMessageCircle, IconMicrophone, IconMusic, IconPaperclip, IconPhoto, IconPlayerStopFilled, IconPlus, IconSelect, IconVideo, IconX } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
 import { getReadableFileMimeType, readableFileAccept } from "@toonflow/server/documentFormats";
 import type { AgentContext, AgentGenerationMode, AgentMention, AgentStats } from "@toonflow/server/agent/types";
@@ -97,6 +109,7 @@ import attachmentList from "../attachmentList.vue";
 import { createPastedTextFile, readTextAttachment } from "../textAttachments";
 import type { AgentAttachment, AgentMessage } from "../types";
 import contextUsagePopover from "./contextUsage.vue";
+import generationPreferences from "./generationPreferences.vue";
 import useVoiceInput from "./useVoiceInput";
 import xSender, { type AnyTagProps } from "x-sender";
 import "x-sender/lib/XSender.css";
@@ -131,11 +144,12 @@ const mentionMenuRef = ref<InstanceType<typeof mentionMenu>>();
 const mentionQuery = ref<string>();
 let mentionPosition: { node: ReturnType<xSender["getCurrentNode"]>; remove: number } | undefined;
 let insertingMentions = false;
-const senderMinHeight = 96;
+const senderMinHeight = 120;
 const senderHeight = ref(senderMinHeight);
 const senderMaxHeight = ref(Math.max(senderMinHeight, window.innerHeight / 2));
 let senderResize: { pointerId: number; y: number; height: number } | undefined;
 const contextMenuVisible = ref(false);
+const preferences = ref<InstanceType<typeof generationPreferences>>();
 const running = computed(() => props.busy || props.remoteRunning);
 const locked = computed(() => props.disabled || props.submitting || props.stopping || props.deletingId !== undefined || restoringAttachment.value || voiceActive.value);
 const sendLabel = computed(() => running.value ? "排队发送" : editingId.value ? "重发消息" : "发送消息");
@@ -219,6 +233,7 @@ function updateMentionQuery() {
 
 function handleSenderKeydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229 || sender?.chatEditor.isComposition) return;
+  if (event.target instanceof HTMLElement && event.target.closest(".removeMention")) return;
   const id = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[data-agent-mention]")?.dataset.agentMention : undefined;
   if (id && ["Enter", " "].includes(event.key)) {
     event.preventDefault();
@@ -493,18 +508,17 @@ watch(senderElement, (element, _previous, onCleanup) => {
       tag.$el.setAttribute("tabindex", "0");
       tag.$el.setAttribute("aria-label", t`预览 ${tag.name}`);
       const mention = draftMentions.value.find(item => item.id === tag.id);
-      if (!mention || !mentionThumbnailProps(mention).thumbnail) continue;
+      if (!mention || !["IMAGE", "MASK", "VIDEO", "AUDIO"].includes(mention.dataType)) continue;
       const content = tag.$el.querySelector<HTMLElement>(".chat-tag-mention");
       if (!content) continue;
       let element = content.querySelector<HTMLElement>(".agentMentionThumbnail");
       if (!element) {
         element = document.createElement("span");
         element.className = "agentMentionThumbnail";
-        const label = document.createElement("span");
-        label.className = "agentMentionLabel";
-        label.textContent = mentionThumbnailProps(mention).thumbnail ? "" : content.textContent;
-        content.replaceChildren(element, label);
+        content.replaceChildren(element);
+        content.classList.add("mediaMention");
       }
+      content.title = mentionName(mention);
       targets.push({ key: draftMentionTargets.value.find(target => target.element === element)?.key ?? Symbol(), element, mention });
     }
     draftMentionTargets.value = targets;
@@ -556,7 +570,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
 
 
 function getDraft() {
-  return { prompt: getDraftContent(), attachments: draftAttachments.value, mentions: draftMentions.value, mentionedIds: sender?.getTagData().mention.map(mention => mention.id) ?? [] };
+  return { prompt: getDraftContent(), attachments: draftAttachments.value, mentions: draftMentions.value, mentionedIds: sender?.getTagData().mention.map(mention => mention.id) ?? [], generationPreferences: preferences.value?.getPreferences() };
 }
 
 async function clearDraft() {
@@ -746,6 +760,27 @@ defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage,
       touch-action: none;
       user-select: none;
 
+      &::after {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 32px;
+        height: 2px;
+        border-radius: 2px;
+        background: var(--el-text-color-placeholder);
+        content: "";
+        opacity: 0;
+        transform: translate(-50%, -50%);
+        transition: opacity 120ms ease;
+        pointer-events: none;
+      }
+
+      &:hover::after,
+      &:active::after,
+      &:focus-visible::after {
+        opacity: 0.8;
+      }
+
       &:focus-visible {
         outline: 2px solid var(--el-color-primary);
         outline-offset: 2px;
@@ -799,19 +834,49 @@ defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage,
       overflow-wrap: anywhere;
       cursor: pointer;
 
-      .agentMentionThumbnail {
-        display: inline-flex;
-        flex-shrink: 0;
+      &.mediaMention {
+        padding: 0;
+        background: transparent;
+        overflow: visible;
 
-        .mentionThumbnail { width: 24px; height: 24px; border-radius: 3px; }
+        .agentMentionThumbnail {
+          position: relative;
+          display: inline-flex;
+          flex-shrink: 0;
+
+          .mentionThumbnail { width: 30px; height: 30px; border-radius: 6px; }
+          .removeMention {
+            position: absolute;
+            top: 0;
+            right: 0;
+            display: grid;
+            place-items: center;
+            width: 16px;
+            height: 16px;
+            padding: 0;
+            border: 1px solid var(--el-border-color);
+            border-radius: 50%;
+            background: var(--el-bg-color-overlay);
+            color: var(--el-text-color-primary);
+            cursor: pointer;
+            opacity: 0;
+            pointer-events: none;
+          }
+        }
+
+        &:hover .removeMention,
+        &:focus-within .removeMention {
+          opacity: 1;
+          pointer-events: auto;
+        }
+
+        .removeMention:disabled { display: none; }
       }
-      .agentMentionLabel { min-width: 0; }
     }
 
+    .senderTools,
     .senderActions {
       display: flex;
-      flex-wrap: wrap;
-      justify-content: flex-end;
       align-items: center;
       gap: 4px;
       padding: 2px 8px 6px;
@@ -820,10 +885,7 @@ defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage,
         margin-left: 0;
       }
 
-      .modelPopover {
-        flex-shrink: 0;
-        margin-right: auto;
-      }
+      .modelPopover + .el-button { margin-right: auto; }
 
       .generationModeButton {
         height: 28px;
@@ -886,6 +948,11 @@ defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage,
         margin: 0;
         border: none;
       }
+    }
+
+    .senderTools {
+      flex-wrap: wrap;
+      padding-bottom: 2px;
     }
   }
 }

@@ -28,8 +28,10 @@
         :fileAction="performFileAction"
         :saveNode="saveDocumentNode" />
     </keep-alive>
-    <workspaceMenu class="workspaceMenu" @openSettings="settingsVisible = true" />
-    <div ref="projectMenuTarget" class="projectMenuTarget" />
+    <div class="workspaceHeader">
+      <workspaceMenu minimal @openSettings="settingsVisible = true" />
+      <div ref="projectMenuTarget" class="projectMenuTarget" />
+    </div>
     <div class="workspaceTools">
       <workspacePanelSwitcher class="panelSwitcher" :activePanel="activePanel" :showComic="isComicProject" @change="switchPanel" />
       <el-tooltip v-if="!agentVisible" content="见白 Agent" placement="top" :showArrow="false" :hideAfter="0">
@@ -372,13 +374,30 @@ function saveDocumentNode(directory: string, canvasPath: string, nodeId: string,
     }
   }
 
-  .workspaceMenu {
+  .workspaceHeader {
     position: absolute;
     top: 15px;
     left: 15px;
-    z-index: 5;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(50% - 112px);
+    padding: 2px 5px;
+    border-radius: 9px;
+    background: var(--workspaceChromeSurface);
+
+    .projectMenuTarget { min-width: 0; }
+
+    @media (max-width: 640px) {
+      right: 15px;
+      max-width: none;
+      align-items: flex-start;
+      background: transparent;
+
+      .projectMenuTarget { margin-top: 40px; }
+    }
   }
-  .projectMenuTarget { position: absolute; top: 15px; left: 90px; z-index: 6; }
 
   .workspaceTools {
     position: absolute;

@@ -3,6 +3,7 @@
     <teleport :to="providerTarget || 'body'" :disabled="!providerTarget">
       <modelSelect
         :empty="!providers.length"
+        :sizeDropdown="false"
         :modelValue="selectedProvider?.id ?? ''"
         class="providerSelect"
         :class="{ detachedProviderSelect: !!providerTarget }"
@@ -25,14 +26,14 @@
       ref="cascader"
       v-if="seedanceGroups.length"
       :modelValue="selectedModel ? model : ''"
-      class="modelSelect groupedModelSelect"
+      class="modelSelect groupedModelSelect nodeModelTrigger"
       :options="groupedModels"
       :props="{ expandTrigger: 'hover', emitPath: false }"
       :showAllLevels="false"
       :title="selectedModel?.label"
       placement="top-start"
       :fallbackPlacements="['bottom-start']"
-      :popperClass="compact ? 'videoModelDropdown' : undefined"
+      popperClass="nodeModelDropdown"
       :disabled="disabled || !selectedProvider"
       placeholder="选择模型"
       aria-label="生成模型"
@@ -40,11 +41,11 @@
       @visible-change="onCascaderVisible">
       <template #prefix><modelIcon v-if="selectedModel && modelIcon" :model="modelIconKey(selectedModel.modelId)" aria-hidden="true" /></template>
       <template #default="{ data }">
-        <modelLabel v-if="data.model" :label="data.model.label" :providerId="data.model.providerId" :modelId="modelIconKey(data.model.modelId)" />
+        <modelLabel v-if="data.model" :title="data.model.label" :label="data.model.label" :providerId="data.model.providerId" :modelId="modelIconKey(data.model.modelId)" />
         <modelLabel v-else :label="data.label" modelId="seedance" />
       </template>
     </el-cascader>
-    <el-select
+    <modelSelect
       v-else
       :modelValue="selectedModel ? model : ''"
       class="modelSelect"
@@ -55,21 +56,20 @@
       aria-label="生成模型"
       :noDataText="noDataText"
       placement="top-start"
-      :popperClass="compact ? 'videoModelDropdown' : undefined"
       @update:modelValue="selectModel"
-      @visible-change="visible => visible && emit('open')">
+      @visibleChange="(visible: boolean) => visible && emit('open')">
       <template v-if="!selectedModel" #prefix><icon-sparkles :size="17" /></template>
       <template #label="{ label }"><modelLabel :title="label" :label="compactLabel(label)" :providerId="compact ? undefined : selectedModel?.providerId" :modelId="selectedModel && modelIconKey(selectedModel.modelId)" /></template>
       <el-option v-for="item in selectedProvider?.models ?? []" :key="getNodeModelKey(item)" :label="item.label" :value="getNodeModelKey(item)">
-        <modelLabel :label="item.label" :providerId="item.providerId" :modelId="modelIconKey(item.modelId)" />
+        <modelLabel :title="item.label" :label="item.label" :providerId="item.providerId" :modelId="modelIconKey(item.modelId)" />
       </el-option>
-    </el-select>
+    </modelSelect>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, onScopeDispose } from "vue";
-import { ElSelect, ElOption, ElTag, ElCascader } from "element-plus";
+import { ElOption, ElTag, ElCascader } from "element-plus";
 import { IconSparkles } from "@tabler/icons-vue";
 import * as modelIcons from "@toonflow/model-icons";
 import { findNodeModel, getNodeModelKey, type NodeMediaModel } from "@toonflow/nodes-scaffold/nodeAi";
@@ -83,7 +83,7 @@ const modelIcon = modelIcons?.modelIcon;
 function modelIconKey(modelId: string) {
   // ACT: 节点可独立更新，直接传品牌名以兼容未更新的画布宿主。
   if (modelId === "mj-img") return "midjourney";
-  return /^(?:vo-|gm-omni-flash-)/i.test(modelId) ? "gemini" : modelId;
+  return /^(?:veo-|vo-|omni-flash-|gm-omni-flash-|grok-|gk-)/i.test(modelId) ? "gemini" : modelId;
 }
 const model = defineModel<string>({ required: true });
 const emit = defineEmits<{ open: [] }>();
@@ -128,10 +128,14 @@ const seedanceGroups = computed(() => {
 });
 const groupedModels = computed(() => {
   const option = (item: NodeMediaModel) => ({ value: getNodeModelKey(item), label: compactLabel(item.label), fullLabel: item.label, model: item });
+  const normalModels = (selectedProvider.value?.models ?? [])
+    .filter(item => !seedanceGroups.value.some(group => group.models.includes(item)))
+    .toSorted((left, right) => left.label.localeCompare(right.label, "zh-CN", { numeric: true, sensitivity: "base" })
+      || left.modelId.localeCompare(right.modelId, "zh-CN", { numeric: true, sensitivity: "base" }));
   return [
     ...seedanceGroups.value.filter(group => group.value === "seedancePrimary").flatMap(group => group.models.map(option)),
     ...seedanceGroups.value.filter(group => group.value !== "seedancePrimary").map(group => ({ value: group.value, label: group.label, children: group.models.map(option) })),
-    ...(selectedProvider.value?.models ?? []).filter(item => !seedanceGroups.value.some(group => group.models.includes(item))).map(option),
+    ...normalModels.map(option),
   ];
 });
 
@@ -197,7 +201,6 @@ function selectProvider(id: string) {
     font-size: 12px;
 
     :deep(.el-input__wrapper), :deep(.el-select__wrapper) {
-      min-height: 30px;
       padding: 0 8px;
       border: 0;
       border-radius: 6px;
@@ -229,21 +232,9 @@ function selectProvider(id: string) {
   :deep(.el-select__wrapper.is-focused) { border-color: var(--el-color-primary); }
 
   &.detachedProviderSelect {
-    :deep(.el-select__wrapper) { min-height: 30px; font-size: 12px; }
+    :deep(.el-select__wrapper) { font-size: 12px; }
   }
 }
 .providerOption { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 
-:global(.videoModelDropdown .el-cascader-menu:first-child),
-:global(.videoModelDropdown .el-select-dropdown) {
-  min-width: min(240px, calc(100vw - 24px));
-}
-
-:global(.videoModelDropdown .el-cascader-menu__wrap.el-scrollbar__wrap) {
-  height: min(274px, 60vh);
-}
-
-:global(.videoModelDropdown .el-select-dropdown__wrap) {
-  max-height: min(274px, 60vh);
-}
 </style>

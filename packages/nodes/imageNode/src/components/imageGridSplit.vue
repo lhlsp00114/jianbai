@@ -157,20 +157,22 @@ async function splitImage() {
     }
     if (findNode(node.id) !== node || !nodeTypes?.value?.["remote-imageNode"]) throw new Error("画布节点已变化，请重新切分");
     const tileSize = getMediaPreviewSize(Math.ceil(width / columnCount), Math.floor(height / rowCount));
-    const tileWidth = tileSize.width + 18;
-    const rowHeight = getMediaPreviewSize(Math.floor(width / columnCount), Math.ceil(height / rowCount)).height + 80;
-    const gridWidth = columnCount * (tileWidth + 40) - 40;
-    const gridHeight = rowCount * rowHeight - 20;
-    const x = node.computedPosition.x + node.dimensions.width + 80;
+    const tileWidth = tileSize.width + 6;
+    const tileHeight = getMediaPreviewSize(Math.floor(width / columnCount), Math.ceil(height / rowCount)).height + 6;
+    // 相邻图片卡片之间的 24 单位也容纳下一行标题。
+    const rowHeight = tileHeight + 24;
+    const gridWidth = columnCount * (tileWidth + 24) - 24;
+    const gridHeight = rowCount * rowHeight;
+    const x = node.computedPosition.x + node.dimensions.width + 24;
     let y = node.computedPosition.y;
     for (const other of [...getNodes.value].sort((left, right) => left.computedPosition.y - right.computedPosition.y)) {
       const position = other.computedPosition;
       if (position.x < x + gridWidth && position.x + other.dimensions.width > x && position.y < y + gridHeight && position.y + other.dimensions.height > y) {
-        y = position.y + other.dimensions.height + 40;
+        y = position.y + other.dimensions.height + 24;
       }
     }
     nodes.forEach((item, index) => {
-      item.position = { x: x + index % columnCount * (tileWidth + 40), y: y + Math.floor(index / columnCount) * rowHeight };
+      item.position = { x: x + index % columnCount * (tileWidth + 24), y: y + Math.floor(index / columnCount) * rowHeight };
     });
     await batchHistory(async () => {
       controller.signal.throwIfAborted();

@@ -13,9 +13,9 @@
   <el-dialog v-if="trialVisible" class="directorBetaDialog" :modelValue="true" title="3D导演台" fullscreen appendToBody :closeOnClickModal="false" :closeOnPressEscape="false" :beforeClose="closeTrial">
     <iframe ref="trialFrame" class="trialFrame" src="/directorTrial/index.html" title="分镜工作台" :data-project="trialInitial" :inert="trialSaving" @projectchange="trialDraft = $event.detail" />
     <form v-if="layoutOpen" class="layoutBar" aria-label="AI 搭景" @submit.prevent="generateLayout" @keydown.esc.stop="layoutOpen = false">
-      <el-select v-model="model" filterable aria-label="搭景文本模型" placeholder="选择文本模型" :disabled="layoutBusy" @visibleChange="$event && loadModels()">
+      <modelSelect v-model="model" filterable aria-label="搭景文本模型" placeholder="选择文本模型" :disabled="layoutBusy" @visibleChange="$event && loadModels()">
         <el-option-group v-for="group in groupNodeModels(models)" :key="group.id" :label="group.label"><el-option v-for="item in group.models" :key="getNodeModelKey(item)" :label="item.label" :value="getNodeModelKey(item)" /></el-option-group>
-      </el-select>
+      </modelSelect>
       <el-input v-model="layoutInstruction" aria-label="搭景描述" placeholder="描述要添加的人物、道具和机位" :maxlength="4000" :disabled="layoutBusy" />
       <el-button nativeType="submit" type="primary" :loading="layoutBusy" :disabled="!layoutReady || !selectedModel || !layoutInstruction.trim() || trialSaving">AI 搭景</el-button>
     </form>
@@ -27,10 +27,11 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { useVueFlow } from "@vue-flow/core";
 import directorIcon from "@toonflow/node-shared/directorIcon";
-import { ElButton, ElDialog, ElInput, ElMessage, ElOption, ElOptionGroup, ElSelect } from "element-plus";
+import { ElButton, ElDialog, ElInput, ElMessage, ElOption, ElOptionGroup } from "element-plus";
 import { getNodeModelIdentity, getNodeModelKey, nodeSkeleton, useNode, useNodeFiles, useNodeModelSelection, z, type NodeHandle, type NodeAiModel } from "@toonflow/nodes-scaffold/runtime";
 import { useNodeReferences } from "@toonflow/node-shared/useNodeReferences";
 import { groupNodeModels } from "@toonflow/node-shared/groupNodeModels";
+import modelSelect from "@toonflow/node-shared/modelSelect";
 import { layoutPrompt, parseLayout } from "./trialLayout";
 
 defineOptions({
