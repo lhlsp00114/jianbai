@@ -38,9 +38,10 @@
       </el-card>
     </div>
     <div class="providerActions">
-      <el-button class="addButton" :icon="IconPlus" @click="openAdd">添加供应商</el-button>
+      <el-button class="addButton" :icon="IconPlus" @click="openAdd('builtin')">内置供应商</el-button>
+      <el-button class="addButton" :icon="IconPlus" @click="openAdd('custom')">自定义供应商</el-button>
     </div>
-    <component :is="mediaProviderDialog" v-model="providerDialogVisible" :provider="editingSourceProvider" @added="saveProviderItem" @saved="saveProviderItem" />
+    <component :is="mediaProviderDialog" v-model="providerDialogVisible" :provider="editingSourceProvider" :initialMode="initialMode" @added="saveProviderItem" @saved="saveProviderItem" />
     <component :is="editProviderDialog" v-model="editorVisible" :provider="editingProvider" :readOnly="editingProvider?.id === jianbaiId" @saved="saveProviderItem" />
   </div>
 </template>
@@ -98,7 +99,9 @@ async function loadProviders() {
   }
 }
 
-function openAdd() {
+const initialMode = ref<"builtin" | "custom">("builtin");
+function openAdd(mode: "builtin" | "custom") {
+  initialMode.value = mode;
   mediaProviderDialog.value ??= defineAsyncComponent(() => import("./addCustomProviderDialog.vue"));
   editingSourceProvider.value = undefined;
   providerDialogVisible.value = true;

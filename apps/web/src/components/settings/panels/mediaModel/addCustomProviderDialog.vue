@@ -25,7 +25,8 @@
           :disabled="navigationDisabled"
           :aria-pressed="mode === 'builtin' && selectedProvider === item.id"
           @click="selectedProvider = item.id">
-          <modelIcon :model="item.id" :size="18" />
+          <img v-if="builtinProviderIcons[item.id]" :src="builtinProviderIcons[item.id]" width="18" height="18" alt="" class="vendorIcon" />
+          <modelIcon v-else :model="item.id" :size="18" />
           <span>{{ item.name }}</span>
         </button>
       </aside>
@@ -123,7 +124,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch
 import formCreate, { copyProviderRules, type Api, type Options } from "@toonflow/provider-web/formCreate";
 import { IconFileCode, IconCode, IconFolderOpen, IconCopy, IconSparkles, IconLink } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
-import { useBuiltinProviders } from "@/lib/builtinProviders";
+import { builtinProviderIcons, useBuiltinProviders } from "@/lib/builtinProviders";
 import { modelIcon } from "@toonflow/model-icons";
 import messageMarkdown from "@/components/messageMarkdown.vue";
 import { invalidateNodeModels } from "@toonflow/nodes-scaffold/nodeAi";
@@ -134,7 +135,7 @@ import { writeClipboardText } from "@/lib/clipboard";
 import { actualPlatform } from "@/lib/platform";
 import { withTerminalConfirm } from "@/lib/pluginInstallConfirmation";
 
-const { provider } = defineProps<{ provider?: MediaProvider }>();
+const { provider, initialMode = "builtin" } = defineProps<{ provider?: MediaProvider; initialMode?: "builtin" | "custom" }>();
 const visible = defineModel<boolean>({ default: false });
 const mode = ref<"builtin" | "custom">("builtin");
 const emit = defineEmits<{ added: [provider: MediaProvider]; saved: [provider: MediaProvider] }>();
@@ -194,7 +195,7 @@ watch(visible, value => {
   agentOpening = undefined;
   openingAgent.value = false;
   if (!value) { agentVisible.value = false; return; }
-  mode.value = provider ? "custom" : "builtin";
+  mode.value = provider ? "custom" : initialMode;
   activeTab.value = provider ? "code" : "file";
   promptExpanded.value = false;
   formApi.value = undefined;
