@@ -16,6 +16,7 @@ export interface ToolField {
 
 export interface MediaTool {
   id: string;
+  resultConnection?: { sourceHandle: string; targetHandle: string };
   modelId?: string;
   additionalModelIds?: string[];
   label: string;
@@ -72,6 +73,7 @@ export interface MediaToolResult extends MediaToolOutput {
 export type MediaToolRunner = (toolId: string, context: MediaToolContext) => Promise<MediaToolResult[]>;
 
 export interface MediaToolResultState {
+  readonly percent?: number;
   readonly text: string;
   readonly cancelling: boolean;
   readonly source?: NodeMediaValue;

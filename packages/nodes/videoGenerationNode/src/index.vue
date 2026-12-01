@@ -22,7 +22,8 @@
       <el-button :icon="IconLayersSubtract" text :disabled="!outputFile || generating || deleting || uploading || actions?.processing" @click.stop="actions?.open('separate')">分离音视频</el-button>
       <el-button :icon="IconScissors" text :disabled="!outputFile || generating || deleting || uploading || actions?.processing" @click.stop="actions?.open('trim')">截取片段</el-button>
       <el-button :icon="IconMovie" text :loading="actions?.creatingAnalysis" :disabled="!outputFile || generating || deleting || uploading || actions?.processing || actions?.creatingAnalysis" @click.stop="actions?.createFrameAnalysis()">逐帧拉片</el-button>
-      <el-button text disabled>更多</el-button>
+      <mediaToolMenu :tools="actions?.tools ?? []" :source="outputFile" sourceKind="video"
+        :disabled="generating || deleting || uploading || actions?.processing || actions?.creatingAnalysis || player?.capturing" @select="actions?.openTool($event)" />
     </template>
     <template #topRightActions>
       <el-dropdown trigger="click" placement="bottom-end" :disabled="!player?.ready || player?.capturing || generating || deleting || uploading" @command="player?.captureFrame($event)">
@@ -75,7 +76,7 @@
           <div v-else-if="frameMode" class="referenceHint">
             {{ selectedMode === "startFrameOptional" ? "仅一张图片时作为尾帧；前两张图片按顺序作为首帧、尾帧，其余素材不参与" : "前两张图片按顺序作为首帧、尾帧，其余素材不参与；可拖动调整顺序" }}
           </div>
-          <promptInput ref="generationPromptInput" highlightImageMentions highlightVideoMentions v-model="data.promptModel" v-model:text="data.prompt" :presets="videoPromptPresets" :references="promptReferenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" expandable />
+          <promptInput ref="generationPromptInput" highlightImageMentions highlightVideoMentions v-model="data.promptModel" v-model:text="data.prompt" :presets="editorPromptPresets" :references="promptReferenceMentions" :materials="materialMentions" :selectMaterial="selectMaterialReference" :selectAsset="selectAssetReference" expandable />
           <div class="promptFooter">
             <providerModelSelect
               class="videoModelSelect"
@@ -94,10 +95,11 @@
               v-model:mode="data.mode"
               v-model:generateAudio="data.generateAudio"
               v-model:other="data.other"
+              :durations="durationOptions"
               :ratios="ratioOptions"
               :model="selectedModel"
               :disabled="generating || deleting || !selectedModel" />
-            <promptPresets :presets="videoPromptPresets" :columns="videoPromptPresetColumns" :selected="data.prompt" :disabled="generating || deleting || uploading" @select="insertPromptPreset($event).catch(error => showNodeError(error, '插入提示词预设失败'))" />
+            <promptPresets :presets="visibleImagePromptPresets" :columns="imagePromptPresetColumns" :selected="data.prompt" :disabled="generating || deleting || uploading" @select="insertPromptPreset($event).catch(error => showNodeError(error, '插入提示词预设失败'))" />
             <div class="generationActions">
               <el-button class="promptAction" :icon="IconLanguage" text :loading="promptAction === 'translate'" :disabled="!!promptAction || generating || deleting || uploading || !data.prompt.trim()" title="将当前提示词翻译成英文" aria-label="翻译提示词" @click="runPromptAction('translate')" />
               <el-button class="promptAction" :icon="IconWand" text :loading="promptAction === 'optimize'" :disabled="!!promptAction || generating || deleting || uploading || !data.prompt.trim()" title="按原语言优化当前提示词" aria-label="优化提示词" @click="runPromptAction('optimize')" />
@@ -146,11 +148,13 @@ import videoPlayer from "@toonflow/node-video/videoPlayer";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import { emptyMediaCardWidth, getMediaPreviewSize } from "@toonflow/node-shared/mediaPreviewSize";
 import videoActions from "@toonflow/node-video/videoActions";
+import mediaToolMenu from "@toonflow/node-shared/mediaToolMenu";
 import referenceItem from "@toonflow/node-shared/referenceItem";
 import referenceActions from "@toonflow/node-shared/referenceActions";
 import mediaHistory from "@toonflow/node-shared/mediaHistory";
 import generationSettings from "./components/generationSettings.vue";
-import { frameTransitionPresetId, readVideoPresetPrompt, videoPromptPresetColumns, videoPromptPresets } from "./videoPromptPresets";
+import { imagePromptPresetColumns, readImagePresetPrompt, visibleImagePromptPresets } from "@toonflow/node-image-generation/promptPresets";
+import { frameTransitionPresetId, readVideoPresetPrompt, videoPromptPresets } from "./videoPromptPresets";
 import { videoModelOptions, videoReferenceLimits, videoResolutions } from "@toonflow/node-shared/videoModelOptions";
 
 defineOptions({
@@ -169,6 +173,8 @@ const { id, node, nodeProps, nodeEvent, outputs, files, ai, updateNodeInternals 
 type PromptModel = NonNullable<InstanceType<typeof promptInput>["$props"]["modelValue"]>;
 const generationPromptInput = ref<InstanceType<typeof promptInput>>();
 const readPresetPrompt = inject<(id: string) => string>("videoPresetPromptInstruction", id => readVideoPresetPrompt(undefined, id));
+const readSharedPresetPrompt = inject<(id: string) => string>("imagePresetPromptInstruction", id => readImagePresetPrompt(undefined, id));
+const editorPromptPresets = [...visibleImagePromptPresets, ...videoPromptPresets];
 const data = computed(() => node.data as { stylePreset?: string; stylePresetData?: unknown; colorPreset?: string; colorPresetData?: unknown; cameraSettings?: unknown; compositionPreset?: string; prompt: string; promptModel: PromptModel; model: string; duration?: number; resolution: string; ratio: string; mode: string; generateAudio: boolean; other: Record<string, unknown> });
 data.value.prompt ??= "";
 data.value.promptModel ??= [];
@@ -207,14 +213,16 @@ let modelsRequest: Promise<void> | undefined;
 watch(generating, value => { if (!value && !disposed && !deleting.value && !models.value.length) void loadModels().catch(error => showNodeError(error, "模型读取失败")); });
 const baseModel = useNodeModelSelection(models, computed({ get: () => data.value.model, set: value => { data.value.model = value; } }));
 const selectedModel = computed(() => videoModelOptions(baseModel.value, data.value.other, data.value.mode));
-// ACT: 复用模型已有的比例字段；未声明能力的旧供应商保留通用选项。
-function getRatios(choice?: NodeMediaModel) {
-  const ratios = choice?.imageRatios ?? [];
-  const mapped = choice?.durationResolutionMap?.flatMap(item => item.ratio ?? item.imageRatios ?? []) ?? [];
-  if (ratios.length || mapped.length || choice?.videoVariants) return [...new Set([...ratios, ...mapped])];
-  return ["16:9", "9:16", "1:1", "4:3", "3:4"];
+function getRatios(choice?: NodeMediaModel, duration?: number) {
+  const mappings = choice?.durationResolutionMap ?? [];
+  const declared = choice?.imageRatios ?? [];
+  const hasMappedRatios = mappings.some(item => (item.ratio ?? item.imageRatios)?.length);
+  const fallback = declared.length || choice?.videoVariants ? declared : ["16:9", "9:16", "1:1", "4:3", "3:4"];
+  if (!hasMappedRatios) return fallback;
+  const rows = duration === undefined ? mappings : mappings.filter(item => item.duration.includes(duration));
+  return [...new Set(rows.flatMap(item => item.ratio ?? item.imageRatios ?? fallback))];
 }
-const ratioOptions = computed(() => getRatios(selectedModel.value));
+const ratioOptions = computed(() => getRatios(selectedModel.value, data.value.duration));
 useModelForm(data, baseModel);
 const selectedMode = computed(() => selectedModel.value?.mode?.find((item) => JSON.stringify(item) === data.value.mode) as NodeVideoRequest["mode"]);
 const frameMode = computed(() => ["startEndRequired", "endFrameOptional", "startFrameOptional"].includes(String(selectedMode.value)));
@@ -258,28 +266,33 @@ function getMatchingModes(choice?: NodeMediaModel) {
   });
 }
 
-function getDurations(choice: NodeMediaModel) {
-  return [...new Set((choice.durationResolutionMap ?? []).flatMap((item) => item.duration))].sort((a, b) => a - b);
+function getDurations(choice?: NodeMediaModel) {
+  return [...new Set((choice?.durationResolutionMap ?? []).flatMap((item) => item.duration))].sort((a, b) => a - b);
 }
+const durationOptions = computed(() => getDurations(selectedModel.value));
 
 function getResolutions(choice: NodeMediaModel, duration: number | undefined, ratio: string) {
   const resolutionRank = (value: string) => (Number.parseFloat(value) || Infinity) * (/k$/i.test(value) ? 1000 : 1);
   return videoResolutions(choice, duration, ratio).sort((left, right) => resolutionRank(left) - resolutionRank(right));
 }
-// ACT: 只在模型不支持原模式时选默认值；手动切换和连线变化不覆盖已选模式，素材在生成前校验。
-watch(selectedModel, choice => {
-  if (!choice || choice.mode?.some(item => JSON.stringify(item) === data.value.mode)) return;
+let applyingConfig = false;
+function resolveMode(choice: NodeMediaModel, currentMode: string) {
+  if (choice.mode?.some(item => JSON.stringify(item) === currentMode)) return currentMode;
   const matches = getMatchingModes(choice);
   const modes = choice.mode ?? [];
   const mode = matches.find(Array.isArray) ?? matches.find((item) => item === "singleImage")
     ?? matches.find((item) => item === "endFrameOptional") ?? matches[0]
-    ?? modes.find((item) => JSON.stringify(item) === data.value.mode) ?? modes.find(Array.isArray) ?? modes[0];
-  data.value.mode = mode === undefined ? "" : JSON.stringify(mode);
+    ?? modes.find(Array.isArray) ?? modes[0];
+  return mode === undefined ? "" : JSON.stringify(mode);
+}
+// ACT: 只在模型不支持原模式时选默认值；手动切换和连线变化不覆盖已选模式，素材在生成前校验。
+watch(selectedModel, choice => {
+  if (choice && !applyingConfig) data.value.mode = resolveMode(choice, data.value.mode);
 }, { flush: "sync" });
 // ACT: 参数在节点内归一化，未选中、未挂载底部设置时也可由 Agent 直接生成。
 watch([selectedModel, () => data.value.duration, () => data.value.ratio], ([choice]) => {
-  if (!choice) return;
-  const durations = getDurations(choice);
+  if (!choice || applyingConfig) return;
+  const durations = durationOptions.value;
   if (!durations.includes(data.value.duration!)) data.value.duration = durations[0];
   if (!ratioOptions.value.includes(data.value.ratio)) data.value.ratio = ratioOptions.value.includes("9:16") ? "9:16" : ratioOptions.value[0] ?? "";
   const resolutions = getResolutions(choice, data.value.duration, data.value.ratio);
@@ -300,6 +313,7 @@ async function insertPromptPreset(id: string) {
 function getGenerationPrompt(prompt: string, references = refList.value) {
   return [
     resolveGenerationPresets(prompt, id => {
+      if (visibleImagePromptPresets.some(item => item.id === id)) return readSharedPresetPrompt(id);
       return videoPromptPresets.some(item => item.id === id) ? readPresetPrompt(id) : undefined;
     }),
     getStylePrompt(data.value.stylePreset, data.value.stylePresetData),
@@ -633,28 +647,36 @@ nodeTools.register({
     if (!sourceModel) throw new Error("请选择 getConfig 返回的有效视频模型");
     const other = getModelFormValues(sourceModel, sourceModel === baseModel.value ? data.value.other : {}, args.other);
     const requestedMode = args.mode === undefined ? data.value.mode : JSON.stringify(args.mode);
-    const choice = videoModelOptions(sourceModel, other, requestedMode);
-    if (!choice) throw new Error("请选择 getConfig 返回的有效视频模型");
-    const ratios = getRatios(choice);
-    if (args.ratio !== undefined && !ratios.includes(args.ratio)) throw new Error(`当前模型不支持比例 ${args.ratio}，可选：${ratios.join("、")}`);
+    const candidate = videoModelOptions(sourceModel, other, requestedMode);
+    if (!candidate) throw new Error("请选择 getConfig 返回的有效视频模型");
+    const mode = resolveMode(candidate, requestedMode);
+    if (args.mode !== undefined && mode !== requestedMode) throw new Error("所选模式不受当前模型支持，请根据模型能力选择");
+    const choice = videoModelOptions(candidate, other, mode) ?? candidate;
     const durations = getDurations(choice);
     if (args.duration !== undefined && !durations.includes(args.duration)) throw new Error(`当前模型不支持时长 ${args.duration}，可选：${durations.join("、")}`);
+    const ratios = getRatios(choice, args.duration);
+    if (args.ratio !== undefined && !ratios.includes(args.ratio)) throw new Error(`当前模型不支持比例 ${args.ratio}，可选：${ratios.join("、")}`);
     const ratio = args.ratio ?? (ratios.includes(data.value.ratio) ? data.value.ratio : ratios.includes("9:16") ? "9:16" : ratios[0] ?? "");
-    const compatibleDurations = args.resolution === undefined ? durations
-      : durations.filter(duration => getResolutions(choice, duration, ratio).includes(args.resolution!));
+    const compatibleDurations = durations.filter(duration => (!ratio || getRatios(choice, duration).includes(ratio))
+      && (args.resolution === undefined || getResolutions(choice, duration, ratio).includes(args.resolution)));
+    if (durations.length && args.duration === undefined && !compatibleDurations.length) throw new Error("当前比例与分辨率没有可用的时长组合");
     const duration = args.duration ?? (compatibleDurations.includes(data.value.duration!) ? data.value.duration : compatibleDurations[0]);
     const resolutions = getResolutions(choice, duration, ratio);
     if (args.resolution !== undefined && !resolutions.includes(args.resolution)) throw new Error(`当前时长不支持分辨率 ${args.resolution}，可选：${resolutions.join("、")}`);
     const resolution = args.resolution ?? (resolutions.includes(data.value.resolution) ? data.value.resolution : resolutions[0] ?? "");
-    if (args.mode !== undefined && !choice.mode?.some((item) => JSON.stringify(item) === JSON.stringify(args.mode))) throw new Error("所选模式不受当前模型支持，请根据模型能力选择");
     if (args.generateAudio !== undefined && choice.audio !== "optional" && args.generateAudio !== (choice.audio === true)) throw new Error("当前模型不支持切换声音，请查看 getConfig 返回的 audio 能力");
-    data.value.model = getNodeModelKey(choice);
-    data.value.other = other;
-    data.value.duration = duration;
-    data.value.resolution = resolution;
-    data.value.ratio = ratio;
-    if (args.mode !== undefined) data.value.mode = JSON.stringify(args.mode);
-    if (args.generateAudio !== undefined) data.value.generateAudio = args.generateAudio;
+    applyingConfig = true;
+    try {
+      data.value.model = getNodeModelKey(choice);
+      data.value.other = other;
+      data.value.mode = mode;
+      data.value.duration = duration;
+      data.value.resolution = resolution;
+      data.value.ratio = ratio;
+      data.value.generateAudio = choice.audio === "optional" ? args.generateAudio ?? data.value.generateAudio : choice.audio === true;
+    } finally {
+      applyingConfig = false;
+    }
     rememberNodeModel(choice);
     return getConfig();
   },

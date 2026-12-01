@@ -202,8 +202,11 @@ const toolbarStyle = computed(() => {
   const { x, y, zoom } = flow.viewport.value;
   const left = x + (bounds.x + bounds.width / 2) * zoom;
   const top = y + (bounds.y - (flow.nodesSelectionActive.value ? 20 : 12) - (hasGroup.value ? 30 : 0)) * zoom;
-  // 与节点工具条一样锚定内容，不再因视口边缘或工具条宽度变化偏移。
-  return { left: `${left}px`, top: `${top}px`, "--selectionToolbarZoom": zoom };
+  const { width, height } = flow.dimensions.value;
+  return {
+    "--selectionCenter": `${left}px`, "--selectionTop": `${top}px`,
+    "--canvasWidth": `${width}px`, "--canvasHeight": `${height}px`,
+  };
 });
 
 function changeGroupColor(color: string | null) {
@@ -618,7 +621,7 @@ defineExpose({ operate, startDragCopy, busy });
     clamp(64px, calc(var(--selectionTop) - 100%), calc(var(--canvasHeight) - 100% - 8px))
   );
 
-  .toolbarActions {
+  :deep(.toolbarActions) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

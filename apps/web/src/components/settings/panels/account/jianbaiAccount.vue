@@ -28,11 +28,6 @@
               <strong>{{ usageLoaded ? formatSummary.format(spent) : "—" }}</strong>
               <span v-if="usageLoaded" class="cardHint">已加载的 {{ entries.length }} 条流水中扣除的积分</span>
             </section>
-            <section class="summaryCard" aria-label="已加载入账">
-              <div class="summaryLabel"><span>已加载入账 · 积分</span><icon-arrow-down-left :size="20" /></div>
-              <strong>{{ usageLoaded ? formatSummary.format(creditsIn) : "—" }}</strong>
-              <span v-if="usageLoaded" class="cardHint">已加载的 {{ entries.length }} 条流水中增加的积分</span>
-            </section>
           </div>
           <section v-if="accountTab === 'overview'" class="detailCard">
             <div class="sectionHeading"><h3>消费概览</h3><el-button text size="small" @click="accountTab = 'records'">查看全部记录</el-button></div>
@@ -148,7 +143,7 @@ import { multiTenantEnabled } from "@/stores/settings";
 import { jianbaiRoutes, jianbaiRouteConfig, saveJianbaiRoute, removeJianbaiRouteKey, type JianbaiRouteId, jianbaiDashboard, jianbaiMediaKey, jianbaiTextConnected, jianbaiTextProvider, type JianbaiBalance, type JianbaiUsage } from "@/lib/jianbaiAccount";
 import jianbaiKeyForm from "../../jianbaiKeyForm.vue";
 import logoUrl from "@toonflow/assets/jianbaiLogo.svg";
-import { IconExternalLink, IconRefresh, IconWallet, IconChartBar, IconArrowDownLeft, IconKey, IconCreditCard, IconSearch, IconCopy, IconEye, IconEyeOff, IconChevronRight, IconSparkles, IconCurrencyDollar, IconShieldCheck, IconBolt, IconDiamond } from "@tabler/icons-vue";
+import { IconExternalLink, IconRefresh, IconWallet, IconChartBar, IconKey, IconCreditCard, IconSearch, IconCopy, IconEye, IconEyeOff, IconChevronRight, IconSparkles, IconCurrencyDollar, IconShieldCheck, IconBolt, IconDiamond } from "@tabler/icons-vue";
 
 const props = defineProps<{ visible?: boolean }>();
 const accountTab = ref("overview");
@@ -211,7 +206,6 @@ const usageLoaded = ref(false);
 const balanceLoading = ref(false);
 const connected = computed(() => !!jianbaiMediaKey.value || jianbaiTextConnected.value);
 const spent = computed(() => entries.value.reduce((sum, item) => sum + Math.max(0, -item.credits), 0));
-const creditsIn = computed(() => entries.value.reduce((sum, item) => sum + Math.max(0, item.credits), 0));
 const modelUsage = computed(() => {
   const totals = new Map<string, number>();
   for (const entry of entries.value) {
@@ -407,7 +401,7 @@ onBeforeUnmount(() => { controller?.abort(); modelsController?.abort(); });
 
     .summaryGrid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
       .summaryCard {
         display: flex;

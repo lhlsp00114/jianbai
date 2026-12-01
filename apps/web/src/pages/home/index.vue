@@ -158,7 +158,7 @@ import { onBeforeRouteLeave, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox, type InputInstance, type ScrollbarInstance } from "element-plus";
 import { getReadableFileMimeType, readableFileAccept } from "@toonflow/server/documentFormats";
 import {
-  IconQrcode, IconDeviceDesktop, IconHome, IconCompass,
+  IconQrcode, IconDeviceDesktop, IconHome, IconCompass, IconCube,
   IconArrowUp, IconArrowLeft, IconChevronRight, IconPlus, IconLoader2,
   IconFolder, IconEdit, IconFileZip, IconTools,
   IconTrash, IconPaperclip, IconInfinity, IconLayoutBoard, IconPhoto,
@@ -202,7 +202,7 @@ const homeSections = [
   { id: "projects", label: "项目", icon: IconFolder },
   { id: "tools", label: "工具", icon: IconTools },
   { id: "explore", label: "探索", icon: IconCompass },
-  { id: "trumanMap", label: "白模预演 TrumanMap", icon: IconCompass },
+  { id: "trumanMap", label: "白模预演", icon: IconCube },
 ];
 const mobileConnect = defineAsyncComponent(() => import("@/components/mobileConnect.vue"));
 const pluginMarket = defineAsyncComponent(() => import("@/components/settings/panels/pluginMarket/index.vue"));

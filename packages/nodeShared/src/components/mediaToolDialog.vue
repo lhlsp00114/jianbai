@@ -76,7 +76,7 @@ const props = defineProps<{
   run: MediaToolRunner;
 }>();
 const { node } = useNode();
-const { findNode, getNodes, nodeTypes, getSelectedNodes, onMoveStart, onNodeDragStart, onSelectionStart } = useVueFlow();
+const { addEdges, findNode, getNodes, nodeTypes, getSelectedNodes, onMoveStart, onNodeDragStart, onSelectionStart } = useVueFlow();
 const files = useNodeFiles();
 const model = useNodeModel();
 const loadFfmpeg = useNodeFfmpeg();
@@ -151,7 +151,7 @@ function focusPanel() {
   (target ?? panel.value)?.focus({ preventScroll: true });
 }
 
-function open(choice: MediaToolSelection) {
+function open(choice: MediaToolSelection, configured = false) {
   if (props.disabled || !props.file || busy.value) return;
   attachments.value = [];
   previewIndex.value = 0;
@@ -159,8 +159,8 @@ function open(choice: MediaToolSelection) {
   editorReady.value = false;
   selection.value = choice;
   values.value = { ...Object.fromEntries((choice.tool.fields ?? []).map(field => [field.key, field.value])), ...choice.initialValues };
-  visible.value = true;
-  if (!usesDialog.value && !formFields.value.length) start();
+  visible.value = !configured;
+  if (configured || (!usesDialog.value && !formFields.value.length)) start();
 }
 
 function handlePlay(event: Event) {
@@ -264,6 +264,7 @@ async function process(selected: MediaTool, source: NodeMediaValue, current: Abo
   const resultTitle = title.value;
   const state = {
     source,
+    get percent() { return progress.value; },
     get text() {
       if (cancelling.value) return translate("正在取消…");
       return progress.value === undefined ? translate("正在处理…") : `${progress.value}%`;
@@ -309,6 +310,9 @@ async function process(selected: MediaTool, source: NodeMediaValue, current: Abo
       const destination: Node = { id: crypto.randomUUID(), type, position: { x, y }, data: { label } };
       destinations.push(destination);
       resultHost.add(destination, state);
+      if (selected.resultConnection) {
+        addEdges({ id: crypto.randomUUID(), source: node.id, target: destination.id, ...selected.resultConnection });
+      }
       y += height + 40;
     }
     if (outputs.length < destinations.length) resultHost.discard(destinations.splice(outputs.length).map(item => item.id));
@@ -407,6 +411,11 @@ defineExpose({ open, busy, close, visible, cancelAndWait });
   overscroll-behavior: contain;
   color: var(--el-text-color-primary);
   &:focus { outline: none; }
+
+  :deep(.el-radio-button) {
+    --el-radio-button-checked-bg-color: var(--el-color-primary-light-9);
+    --el-radio-button-checked-text-color: var(--el-text-color-primary);
+  }
 
   .toolTitle { overflow-wrap: anywhere; font-size: 14px; }
   .toolFields {

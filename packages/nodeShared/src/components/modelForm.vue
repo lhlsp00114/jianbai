@@ -1,6 +1,8 @@
 <template>
   <div v-if="formState.rules.length" class="modelForm">
-    <form-create :key="formState.key" v-model="other" :rule="formState.rules" :option="formOptions" />
+    <form-create :key="formState.key" v-model="other" :rule="formState.rules" :option="formOptions">
+      <template v-for="(_, name) in $slots" #[name]="scope"><slot :name="name" v-bind="scope" /></template>
+    </form-create>
   </div>
 </template>
 
@@ -9,7 +11,7 @@ import { computed } from "vue";
 import formCreate, { type Options } from "@form-create/element-ui";
 import {
   ElForm, ElFormItem, ElRow, ElCol, ElInput, ElInputNumber, ElSwitch,
-  ElSelect, ElOption, ElCheckbox, ElCheckboxGroup, ElRadio, ElRadioGroup, ElRadioButton,
+  ElSelect, ElOption, ElCheckbox, ElCheckboxGroup, ElRadio, ElRadioGroup, ElRadioButton, ElSegmented,
 } from "element-plus";
 import type { NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
 
@@ -28,7 +30,7 @@ for (const [name, component] of Object.entries({
   "el-input": ElInput, "el-input-number": ElInputNumber, "el-switch": ElSwitch,
   "el-select": ElSelect, "el-option": ElOption, "el-checkbox": ElCheckbox,
   "el-checkbox-group": ElCheckboxGroup, "el-radio": ElRadio, "el-radio-group": ElRadioGroup,
-  "el-radio-button": ElRadioButton,
+  "el-radio-button": ElRadioButton, "el-segmented": ElSegmented,
 })) formCreate.component(name, component);
 </script>
 

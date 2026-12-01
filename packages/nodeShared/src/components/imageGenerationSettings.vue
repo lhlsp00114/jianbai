@@ -4,33 +4,23 @@
       <el-button ref="settingsTrigger" class="settingsButton" text size="small" :disabled="disabled" :aria-expanded="settingsVisible" aria-label="图片生成设置">
         <span class="ratioShape" :style="ratioStyle(ratio)" aria-hidden="true" />
         <span v-if="fixedOutputSize">{{ other?.outputFormat === 'gif' ? 'GIF 动图' : 'SVG' }} · 1张</span>
-        <span v-else>{{ ratio === "auto" ? "自适应" : ratio }} · {{ size }} · 1张</span>
+        <span v-else>{{ ratioLabel(ratio) }} · {{ size }} · 1张</span>
         <component :is="settingsVisible ? IconChevronDown : IconChevronUp" :size="14" aria-hidden="true" />
       </el-button>
     </template>
     <div ref="settingsSurface" :id="settingsSurfaceId" class="settingsSurface nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @dblclick.stop @keydown.stop @wheel.stop>
     <div class="generationSettings">
-      <div class="sectionLabel">分辨率</div>
-      <el-radio-group v-model="size" class="sizeOptions" :disabled="disabled || fixedOutputSize" aria-label="图片分辨率">
-        <el-radio-button v-for="item in sizes" :key="item" :value="item">{{ item }}</el-radio-button>
-      </el-radio-group>
-      <div class="sectionLabel">比例</div>
-      <div class="ratioOptions" role="group" aria-label="图片比例">
-        <el-button
-          v-for="item in orderedRatios"
-          :key="item"
-          class="ratioButton"
-          :disabled="disabled || fixedOutputSize"
-          :aria-label="`比例 ${item === 'auto' ? '自适应' : item}`"
-          :aria-pressed="ratio === item"
-          @click="ratio = item">
-          <span class="ratioContent">
-            <span class="ratioShape" :style="ratioStyle(item)" aria-hidden="true" />
-            <span>{{ item === "auto" ? "自适应" : item }}</span>
-          </span>
-        </el-button>
-      </div>
-      <modelForm v-if="other && settingsSurface" class="modelOptions" :class="{ gifOptions: other.outputFormat === 'gif' }" v-model="other" :rules="settingsRules" :disabled="disabled" />
+      <modelForm v-if="settingsSurface" v-model="other" class="modelOptions imageOptions" :rules="settingsRules" :disabled="disabled">
+        <template #type-image-dimensions>
+          <div ref="dimensionsTarget" class="imageDimensions" />
+        </template>
+      </modelForm>
+      <teleport v-if="dimensionsTarget" :to="dimensionsTarget">
+        <div class="sectionLabel">分辨率</div>
+        <el-segmented v-model="size" class="sizeOptions" block :options="sizes" :disabled="disabled || fixedOutputSize" aria-label="图片分辨率" />
+        <div class="sectionLabel">比例</div>
+        <ratioPicker v-model="ratio" :ratios="orderedRatios" :disabled="disabled || fixedOutputSize" aria-label="图片比例" />
+      </teleport>
     </div>
     </div>
   </el-popover>
@@ -39,9 +29,10 @@
 <script setup lang="ts">
 import { computed, inject, ref, useId, watch, type Ref } from "vue";
 import { useNode, useVueFlow } from "@vue-flow/core";
-import { ElButton, ElPopover, ElRadioGroup, ElRadioButton } from "element-plus";
+import { ElButton, ElPopover, ElSegmented } from "element-plus";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import type { NodeMediaModel } from "@toonflow/nodes-scaffold/runtime";
+import ratioPicker, { ratioLabel, ratioStyle } from "./ratioPicker.vue";
 import modelForm from "./modelForm.vue";
 
 const props = defineProps<{ sizes: string[]; ratios: string[]; model?: NodeMediaModel; disabled?: boolean }>();
@@ -50,6 +41,8 @@ const orderedRatios = computed(() => props.ratios.includes("auto")
 const settingsSurfaceId = `imageSettings${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
 // 下拉菜单传送到面板内部，必须等目标元素挂载后再创建表单。
 const settingsSurface = ref<HTMLElement>();
+// 表单会缓存插槽内容，比例和分辨率由弹层直接渲染，以跟随节点参数刷新。
+const dimensionsTarget = ref<HTMLElement>();
 const imageOptionTitles: Record<string, string> = {
   outputFormat: "输出格式", background: "背景", quality: "图片质量",
   frameCount: "动图帧数", frameDurationMs: "每帧时长（毫秒）",
@@ -59,10 +52,10 @@ const imageOptionLabels: Record<string, Record<string, string>> = {
   background: { opaque: "实色底", transparent: "透明底", auto: "自适应" },
   quality: { auto: "自适应", low: "低", medium: "中", high: "高", xhigh: "超高", max: "极致" },
 };
-const imageOptionOrder = ["outputFormat", "background", "quality", "frameCount", "frameDurationMs"];
+const imageOptionOrder = ["background", "frameCount", "frameDurationMs"];
 const settingsRules = computed(() => {
   const rules = props.model?.rules ?? [];
-  return rules.map(rule => ({ ...rule,
+  const fields = rules.map(rule => ({ ...rule,
     ...(rule.field === "outputFormat" && Array.isArray(rule.options) && rule.options.some(option => option.value === "svg") ? {
       control: [...(Array.isArray(rule.control) ? rule.control : []), {
         handle: (value: unknown) => value === "png" || value === "jpeg",
@@ -85,9 +78,21 @@ const settingsRules = computed(() => {
         placement: "top-start", fallbackPlacements: ["top-start", "top-end"] } } : {}),
     ...(["frameCount", "frameDurationMs"].includes(rule.field ?? "")
       ? { props: { ...rule.props, controlsPosition: "", stepStrictly: true } } : {}),
-  })).sort((left, right) =>
-    (imageOptionOrder.includes(left.field ?? "") ? imageOptionOrder.indexOf(left.field ?? "") : imageOptionOrder.length)
-    - (imageOptionOrder.includes(right.field ?? "") ? imageOptionOrder.indexOf(right.field ?? "") : imageOptionOrder.length));
+  })).map(rule => {
+    if (!["outputFormat", "background", "quality"].includes(rule.field ?? "") || !Array.isArray(rule.options)
+      || !["select", "el-select"].includes(String(rule.type)) || rule.props?.multiple) return rule;
+    return { ...rule, type: "el-segmented", class: "qualityChoices", options: undefined,
+      props: { options: rule.options, block: true, disabled: rule.props?.disabled },
+    };
+  });
+  const middle = fields.filter(rule => rule.field !== "outputFormat" && rule.field !== "quality");
+  const rank = (field = "") => imageOptionOrder.includes(field) ? imageOptionOrder.indexOf(field) : imageOptionOrder.length;
+  return [
+    ...fields.filter(rule => rule.field === "outputFormat"),
+    { type: "image-dimensions", native: true },
+    ...middle.sort((left, right) => rank(left.field) - rank(right.field)),
+    ...fields.filter(rule => rule.field === "quality"),
+  ];
 });
 const settingsVisible = ref(false);
 watch(() => props.disabled, disabled => { if (disabled) settingsVisible.value = false; });
@@ -108,7 +113,7 @@ watch(() => settingsVisible.value ? [viewport.value.x, viewport.value.y, viewpor
 }, { flush: "post" });
 const size = defineModel<string>("size", { required: true });
 const ratio = defineModel<string>("ratio", { required: true });
-const other = defineModel<Record<string, unknown>>("other");
+const other = defineModel<Record<string, unknown>>("other", { default: () => ({}) });
 const fixedOutputSize = computed(() => {
   const format = props.model?.rules?.find(rule => rule.field === "outputFormat");
   return ["gif", "svg"].includes(String(other.value?.outputFormat))
@@ -127,11 +132,6 @@ watch(() => [other.value?.background, other.value?.outputFormat], ([background, 
   }
 }, { flush: "sync" });
 
-function ratioStyle(value: string) {
-  if (value === "auto") return { width: "16px", height: "16px", borderStyle: "dashed" };
-  const [width = 1, height = 1] = value.split(":").map(Number);
-  return { width: `${16 * Math.min(width / height, 1)}px`, height: `${16 * Math.min(height / width, 1)}px` };
-}
 </script>
 
 <style scoped lang="scss" src="../generationSettings.scss"></style>

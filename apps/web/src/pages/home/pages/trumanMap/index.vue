@@ -16,7 +16,7 @@
     </div>
 
     <div class="intro">
-      <h1 id="trumanMapTitle">白模预演<span class="titleLatin">TrumanMap</span></h1>
+      <h1 id="trumanMapTitle">白模预演</h1>
       <p class="introDescription">一句话搭出白模场景，排好人物走位和镜头路线，开拍前先把整场戏走一遍。</p>
     </div>
 
@@ -321,13 +321,6 @@ const activeShot = 3;
       font-weight: 700;
       line-height: 1.25;
       letter-spacing: -0.01em;
-
-      .titleLatin {
-        margin-inline-start: 12px;
-        color: var(--el-text-color-secondary);
-        font-weight: 300;
-        letter-spacing: 0.02em;
-      }
     }
 
     .introDescription {

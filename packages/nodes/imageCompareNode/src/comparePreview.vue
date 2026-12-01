@@ -1,13 +1,13 @@
 <template>
   <div class="compareViewer" :class="{ expanded, zoomed: zoom > 1 }">
-    <div v-if="visibleSides.length || expanded" class="viewToolbar nodrag nopan" @pointerdown.stop @mousedown.stop @click.stop @dblclick.stop @keydown.stop>
-      <div v-if="ready" class="modeButtons" role="group" aria-label="对比方式">
+    <div v-if="visibleSides.length || expanded" class="viewToolbar">
+      <div v-if="ready" class="modeButtons nodrag nopan" role="group" aria-label="对比方式" @pointerdown.stop @mousedown.stop @click.stop @dblclick.stop @keydown.stop>
         <el-button v-for="item in modes" :key="item.id" :icon="item.icon" text :title="item.label" :aria-label="item.label" :aria-pressed="mode === item.id" @click="mode = item.id" />
         <template v-if="mode === 'toggle'">
           <el-button v-for="side in sides" :key="side.id" text :aria-pressed="activeSide === side.id" :aria-label="'显示图片 ' + side.label" @click="activeSide = side.id">{{ side.label }}</el-button>
         </template>
       </div>
-      <div class="viewActions">
+      <div class="viewActions nodrag nopan" @pointerdown.stop @mousedown.stop @click.stop @dblclick.stop @keydown.stop>
         <template v-if="expanded">
           <el-button :icon="IconZoomOut" text title="缩小" aria-label="缩小" :disabled="zoom <= 1" @click="changeZoom(-0.5)" />
           <el-button text title="重置视图" aria-label="重置视图" @click="resetView">{{ Math.round(zoom * 100) }}%</el-button>
@@ -223,11 +223,13 @@ function moveSlide(event: PointerEvent) {
     .viewToolbar { padding: 0; }
     .previewStage { aspect-ratio: auto; border-radius: 12px; }
   }
+  &:not(.expanded) .previewStage, &.zoomed .previewStage {
+    .splitControl { left: clamp(0px, calc(var(--split) - 14px), calc(100% - 28px)); right: auto; width: 28px; }
+  }
   &.zoomed .previewStage {
     touch-action: none;
     cursor: grab;
     &:active { cursor: grabbing; }
-    .splitControl { left: clamp(0px, calc(var(--split) - 14px), calc(100% - 28px)); right: auto; width: 28px; }
     &.panning, &.panning .splitControl { cursor: grabbing; }
   }
 }

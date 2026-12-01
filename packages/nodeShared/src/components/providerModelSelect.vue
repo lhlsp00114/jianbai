@@ -83,7 +83,8 @@ const modelIcon = modelIcons?.modelIcon;
 function modelIconKey(modelId: string) {
   // ACT: 节点可独立更新，直接传品牌名以兼容未更新的画布宿主。
   if (modelId === "mj-img") return "midjourney";
-  return /^(?:veo-|vo-|omni-flash-|gm-omni-flash-|grok-|gk-)/i.test(modelId) ? "gemini" : modelId;
+  if (/^(?:grok|gk)-/i.test(modelId)) return "grok";
+  return /^(?:veo-|vo-|omni-flash-|gm-omni-flash-)/i.test(modelId) ? "gemini" : modelId;
 }
 const model = defineModel<string>({ required: true });
 const emit = defineEmits<{ open: [] }>();

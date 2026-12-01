@@ -1,6 +1,7 @@
 const apiOrigin = "https://jianbai.token6688.com";
 const flareId = "gt-image-2.5-flare";
 const seedreamId = "doubao-seedream-5-5";
+const superResolutionId = "aliyun-image-superres";
 const imageRatios = ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "5:4", "4:5", "21:9"];
 
 type Context = ProviderContext<{ apiKey?: string }>;
@@ -1036,7 +1037,7 @@ const additionalImageDefinitions: ImageDefinition[] = [
   {"id":"doubao-seedream-4-5","label":"Seedream 4.5","ratios":["1:1","3:2","2:3","4:3","3:4","5:4","4:5","16:9","9:16","2:1","1:2","21:9","3:1","1:3","9:21"],"sizes":["2K","4K"],"ratioKey":"size","sizeKey":"resolution","sizeValues":["2k","4k"],"modes":["text-to-image","image-edit","multi-reference"],"maxImages":4,"maxImageBytes":10485760,"maxPrompt":30000,"parameters":{}},
   {"id":"gt-image-2.6-sunburst","label":"GT Image 2.6 Sunb","ratios":["auto","1:1","3:2","2:3","4:3","3:4","5:4","4:5","16:9","9:16","21:9","9:21"],"sizes":["1K","2K","4K"],"ratioKey":"aspect_ratio","sizeKey":"resolution","sizeValues":["1K","2K","4K"],"modes":["text-to-image","image-edit","multi-reference"],"maxImages":16,"maxImageBytes":26214400,"maxPrompt":32000,"parameters":{"frame_count":{"title":"动图帧数","type":"int","default":9,"min":2,"max":16,"when":{"output_format":["gif"]}},"frame_duration_ms":{"title":"每帧时长（毫秒）","type":"int","default":200,"min":20,"max":655350,"when":{"output_format":["gif"]}},"moderation":{"title":"内容审核","type":"enum","default":"low","values":["low","auto"],"labels":["宽松","标准"]},"output_format":{"title":"输出格式","type":"enum","default":"jpeg","values":["png","jpeg","gif","svg"],"labels":["PNG","JPEG","GIF 动图","SVG 矢量图"]},"quality":{"title":"图片质量","type":"enum","default":"low","values":["low","medium","high","xhigh","max"],"labels":["低","中","高","超高","极致"],"when":{"output_format":["png","jpeg"]}}}},
   {"id":"gt-image-2.6-flare","label":"GT Image 2.6 Flare","ratios":["auto","1:1","3:2","2:3","4:3","3:4","5:4","4:5","16:9","9:16","21:9","9:21"],"sizes":["1K","2K","4K"],"ratioKey":"aspect_ratio","sizeKey":"resolution","sizeValues":["1K","2K","4K"],"modes":["text-to-image","image-edit","multi-reference"],"maxImages":16,"maxImageBytes":26214400,"maxPrompt":32000,"parameters":{"frame_count":{"title":"动图帧数","type":"int","default":9,"min":2,"max":16,"when":{"output_format":["gif"]}},"frame_duration_ms":{"title":"每帧时长（毫秒）","type":"int","default":200,"min":20,"max":655350,"when":{"output_format":["gif"]}},"moderation":{"title":"内容审核","type":"enum","default":"low","values":["low","auto"],"labels":["宽松","标准"]},"output_format":{"title":"输出格式","type":"enum","default":"jpeg","values":["png","jpeg","gif","svg"],"labels":["PNG","JPEG","GIF 动图","SVG 矢量图"]},"quality":{"title":"图片质量","type":"enum","default":"low","values":["low","medium","high","xhigh","max"],"labels":["低","中","高","超高","极致"],"when":{"output_format":["png","jpeg"]}}}},
-  {"id":"gt-image-2.5-sunburst","label":"GT Image 2.5 Sunb","ratios":["auto","1:1","3:2","2:3","4:3","3:4","5:4","4:5","16:9","9:16","21:9","9:21"],"sizes":["1K","2K","4K"],"ratioKey":"aspect_ratio","sizeKey":"resolution","sizeValues":["1K","2K","4K"],"modes":["text-to-image","image-edit","multi-reference"],"maxImages":16,"maxImageBytes":26214400,"maxPrompt":32000,"parameters":{"background":{"title":"背景","type":"enum","default":"opaque","values":["opaque","transparent"],"labels":["实色底","透明底"]},"moderation":{"title":"内容审核","type":"enum","default":"low","values":["low","auto"],"labels":["宽松","标准"]},"output_compression":{"title":"输出压缩率","type":"int","default":100,"min":0,"max":100},"output_format":{"title":"输出格式","type":"enum","default":"jpeg","values":["png","jpeg"],"labels":["PNG","JPEG"]},"quality":{"title":"图片质量","type":"enum","default":"low","values":["low","medium","high","xhigh","max"],"labels":["低","中","高","超高","极致"]}}},
+  {"id":"gt-image-2.5-sunburst","label":"GT Image 2.5 Sunb","ratios":["auto","1:1","3:2","2:3","4:3","3:4","5:4","4:5","16:9","9:16","21:9","9:21"],"sizes":["1K","2K","4K"],"ratioKey":"aspect_ratio","sizeKey":"resolution","sizeValues":["1K","2K","4K"],"modes":["text-to-image","image-edit","multi-reference"],"maxImages":16,"maxImageBytes":26214400,"maxPrompt":32000,"parameters":{"background":{"title":"背景","type":"enum","default":"opaque","values":["opaque","transparent"],"labels":["实色底","透明底"]},"moderation":{"title":"内容审核","type":"enum","default":"low","values":["low","auto"],"labels":["宽松","标准"]},"output_format":{"title":"输出格式","type":"enum","default":"jpeg","values":["png","jpeg"],"labels":["PNG","JPEG"]},"quality":{"title":"图片质量","type":"enum","default":"low","values":["low","medium","high","xhigh","max"],"labels":["低","中","高","超高","极致"]}}},
   {"id":"gt-image-2","label":"GT Image 2","ratios":["auto","1:1","3:2","2:3","4:3","3:4","5:4","4:5","16:9","9:16","21:9","9:21"],"sizes":["1K","2K","4K"],"ratioKey":"aspect_ratio","sizeKey":"resolution","sizeValues":["1K","2K","4K"],"modes":["text-to-image","image-edit","multi-reference"],"maxImages":16,"maxImageBytes":26214400,"maxPrompt":50000,"parameters":{"output_format":{"title":"输出格式","type":"enum","default":"jpeg","values":["png","jpeg"],"labels":["PNG","JPEG"]},"quality":{"title":"图片质量","type":"enum","default":"high","values":["auto","high","medium","low"],"labels":["自适应","高","中","低"]}}},
   {"id":"gt-image-2-official","label":"GT Image 2 Official","ratios":["auto","1:1","3:2","2:3","4:3","3:4","5:4","4:5","16:9","9:16","2:1","1:2","3:1","1:3","21:9","9:21"],"sizes":["1K","2K","4K"],"ratioKey":"size","sizeKey":"resolution","sizeValues":["1k","2k","4k"],"modes":["text-to-image","image-edit","multi-reference"],"maxImages":16,"maxImageBytes":26214400,"maxPrompt":32000,"parameters":{"output_format":{"title":"输出格式","type":"enum","default":"png","values":["png","jpeg"],"labels":["PNG","JPEG"]},"quality":{"title":"质量","type":"enum","default":"low","values":["low","medium","high"],"labels":["低","中","高"]}}},
   {"id":"gt-image-2-c","label":"GT Image 2 C","ratios":["1:1","16:9","9:16"],"sizes":["1K"],"ratioKey":"size","pixelSizes":{"1:1":"1024x1024","16:9":"1792x1024","9:16":"1024x1792"},"modes":["text-to-image","image-edit"],"maxImages":1,"maxImageBytes":26214400,"maxPrompt":32000,"parameters":{"output_format":{"title":"输出格式","type":"enum","default":"jpeg","values":["png","jpeg"],"labels":["PNG","JPEG"]},"quality":{"title":"图片质量","type":"enum","default":"high","values":["auto","high","medium","low"],"labels":["自适应","高","中","低"]}}},
@@ -1216,8 +1217,8 @@ async function generateCatalogVideo(context: Context, request: VideoRequest) {
   if (["edit", "extend"].includes(mode) && !videos.length) throw new Error("编辑或延长视频需要连接参考视频");
   if (definition.id === "veo-4-omni-v2v" && !videos.length) throw new Error("视频转视频至少需要连接一段源视频");
   if (mode === "avatar" && (images.length !== 1 || audios.length !== 1)) throw new Error("数字人口播需要一张人物图片和一段音频");
-  const media = { images, videos, audios };
   if (params.aspect_ratio === "adaptive" && !images.length && ["seedance-2-0-official", "seedance-2-0-promo"].includes(definition.id)) throw new Error("跟随参考图比例需要提供图片");
+  const media = { images, videos, audios };
   for (const [key, items] of Object.entries(media)) {
     const field = fields[key];
     if (items.length && field?.exclusive_with_by_mode?.[mode]?.some(other => media[other as keyof typeof media]?.length)) {
@@ -1626,18 +1627,6 @@ export default {
           "props": {}
         },
         {
-          "field": "outputCompression",
-          "type": "inputNumber",
-          "title": "输出压缩率",
-          "value": 100,
-          "props": {
-            "min": 0,
-            "max": 100,
-            "precision": 0,
-            "controlsPosition": "right"
-          }
-        },
-        {
           "field": "outputFormat",
           "type": "select",
           "title": "输出格式",
@@ -1933,6 +1922,13 @@ export default {
       mode: ["text", "singleImage", "multiReference"],
       imageSizes: ["2K"],
       imageRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "5:4", "4:5", "21:9"],
+      rules: [{
+        field: "outputFormat",
+        type: "select",
+        title: "输出格式",
+        value: "jpeg",
+        options: [{ label: "PNG", value: "png" }, { label: "JPEG", value: "jpeg" }],
+      }],
     },
     {
       maxReferenceImages: 10,
@@ -2922,8 +2918,37 @@ export default {
     {"id":"veo-3.1","label":"VO-3.1","type":"video","mode":["text","singleImage","startEndRequired",["imageReference:3"]],"audio":false,"imageRatios":["9:16","16:9"],"durationResolutionMap":[{"duration":[8],"resolution":["720p","1080p"]}],"maxPromptLength":30000,"videoVariants":[{"operation":"reference","mode":"text","imageRatios":["9:16","16:9"],"durationResolutionMap":[{"duration":[8],"resolution":["720p","1080p"]}]},{"operation":"reference","mode":"singleImage","imageRatios":["9:16","16:9"],"durationResolutionMap":[{"duration":[8],"resolution":["720p","1080p"]}]},{"operation":"reference","mode":"startEndRequired","imageRatios":["9:16","16:9"],"durationResolutionMap":[{"duration":[8],"resolution":["720p","1080p"]}]},{"operation":"reference","mode":["imageReference:3"],"imageRatios":["9:16","16:9"],"durationResolutionMap":[{"duration":[8],"resolution":["720p","1080p"]}]}],"rules":[{"field":"quality","type":"select","title":"画质档","value":"快速","options":[{"value":"经济","label":"经济"},{"value":"快速","label":"快速"},{"value":"高质量","label":"高质量"}],"props":{"teleported":false}}]},
     {"id":"veo-3-1-manju-special","label":"VO-3.1 · 漫剧特价","type":"video","mode":["text","singleImage","startEndRequired",["imageReference:2"]],"audio":false,"imageRatios":["16:9","9:16"],"durationResolutionMap":[{"duration":[8],"resolution":["720p"]}],"videoVariants":[{"operation":"reference","mode":"text","imageRatios":["16:9","9:16"],"durationResolutionMap":[{"duration":[8],"resolution":["720p"]}]},{"operation":"reference","mode":"singleImage","imageRatios":["16:9","9:16"],"durationResolutionMap":[{"duration":[8],"resolution":["720p"]}]},{"operation":"reference","mode":"startEndRequired","imageRatios":["16:9","9:16"],"durationResolutionMap":[{"duration":[8],"resolution":["720p"]}]},{"operation":"reference","mode":["imageReference:2"],"imageRatios":["16:9","9:16"],"durationResolutionMap":[{"duration":[8],"resolution":["720p"]}]}],"rules":[]},
     {"id":"veo-4-omni-v2v","label":"Omni 视频转视频","type":"video","mode":[["imageReference:2","videoReference:2"]],"audio":false,"imageRatios":["16:9","9:16"],"durationResolutionMap":[],"maxPromptLength":20000,"videoVariants":[{"operation":"reference","mode":["imageReference:2","videoReference:2"],"imageRatios":["16:9","9:16"],"durationResolutionMap":[]}],"rules":[]},
+    {
+      id: "aliyun-image-superres", label: "阿里云图像超分", type: "image", mode: ["singleImage"], maxReferenceImages: 1,
+      rules: [
+        { field: "mode", title: "模式", type: "select", value: "base", options: [{ value: "base", label: "标准" }, { value: "enhancement", label: "增强" }] },
+        { field: "upscaleFactor", title: "放大倍数", type: "inputNumber", value: 2, props: { min: 1, max: 4, precision: 0 } },
+        { field: "outputFormat", title: "输出格式", type: "select", value: "jpg", options: [{ value: "jpg", label: "JPG" }, { value: "png", label: "PNG" }, { value: "bmp", label: "BMP" }] },
+        { field: "outputQuality", title: "JPG 输出质量", type: "inputNumber", value: 95, props: { min: 30, max: 100, precision: 0 } },
+      ],
+    },
   ],
   async generateImage(this: Context, request: ImageRequest) {
+    if (request.model === superResolutionId) {
+      const source = request.images?.[0];
+      if (!source || request.images?.length !== 1 || request.mask) throw new Error("阿里云超清需要一张原图");
+      const { mode = "base", upscaleFactor = 2, outputQuality = 95 } = request.other ?? {};
+      const format = request.outputFormat ?? request.other?.outputFormat ?? "jpg";
+      if (!["base", "enhancement"].includes(String(mode))) throw new Error("请选择标准或增强模式");
+      if (typeof upscaleFactor !== "number" || !Number.isInteger(upscaleFactor) || upscaleFactor < 1 || upscaleFactor > 4) throw new Error("放大倍数须为 1 到 4 的整数");
+      if (!["jpg", "png", "bmp"].includes(String(format))) throw new Error("超清支持 JPG、PNG 或 BMP");
+      if (format === "jpg" && (typeof outputQuality !== "number" || !Number.isInteger(outputQuality) || outputQuality < 30 || outputQuality > 100)) throw new Error("JPG 输出质量须为 30 到 100 的整数");
+      const bytes = source.type === "binary" ? source.data.byteLength : source.type === "base64" ? atob(source.data).length : source.metadata?.sizeBytes;
+      if (bytes !== undefined && bytes > 5242880) throw new Error("阿里云超清原图最大为 5 MB");
+      const { width, height, format: sourceFormat } = await this.tool.media.inspectImage(source);
+      if (Math.max(width, height) > 1920 || Math.min(width, height) > 1080) throw new Error("阿里云超清原图长边最多 1920 像素，短边最多 1080 像素");
+      const url = await toReferenceUrl(this, { ...source, name: "source." + sourceFormat });
+      if (/\p{Script=Han}/u.test(decodeURIComponent(new URL(url).pathname))) throw new Error("阿里云超清原图地址不能包含中文路径");
+      return generate(this, superResolutionId, "image", {
+        url, mode, upscale_factor: upscaleFactor, output_format: format,
+        ...(format === "jpg" ? { output_quality: outputQuality } : {}),
+      }, "generate", [url]);
+    }
     const additional = additionalImageDefinitions.find(model => model.id === request.model);
     if (additional) return generateAdditionalImage(this, request, additional);
     if (request.model !== flareId && request.model !== seedreamId) throw new Error("未知的见白 AI 图片模型");
@@ -2934,7 +2959,7 @@ export default {
     const quality = request.quality ?? request.other?.quality;
     if (background !== undefined && (!isFlare || !["opaque", "transparent"].includes(String(background)))) throw new Error("当前模型不支持此背景选项");
     if (quality !== undefined && (!isFlare || !["low", "medium", "high", "xhigh", "max"].includes(String(quality)))) throw new Error("当前模型不支持此图片质量");
-    if (outputFormat !== undefined && (!isFlare || (outputFormat !== "png" && outputFormat !== "jpeg"))) {
+    if (outputFormat !== undefined && outputFormat !== "png" && outputFormat !== "jpeg") {
       throw new Error("当前模型不支持此输出格式");
     }
     const imageCount = request.images?.length ?? 0;
@@ -2969,6 +2994,7 @@ export default {
         output_format: background === "transparent" ? "png" : outputFormat,
       } : {
         size: request.ratio,
+        output_format: outputFormat,
       }),
     }, images.length ? "edit" : "generate", images);
   },

@@ -1,5 +1,5 @@
 <template>
-  <el-popover v-if="available.length" ref="popover" trigger="click" role="menu" placement="bottom-start" :width="columnWidth"
+  <el-popover v-if="available.length || actions?.length" ref="popover" trigger="click" role="menu" placement="bottom-start" :width="columnWidth"
     :persistent="false" :showArrow="false" :disabled="disabled" :popperOptions="rootOptions"
     :popperStyle="{ padding: '5px 0', minWidth: 0, '--cascade-column-width': columnWidth }"
     @beforeEnter="openMenu" @afterEnter="focusMenu" @beforeLeave="expanded = false">
@@ -10,8 +10,8 @@
       </el-button>
     </template>
     <div v-if="expanded" class="toolMenu nodrag nopan nowheel" @pointerdown.stop @mousedown.stop @wheel.stop @dblclick.stop>
-      <p v-if="!mime" class="sourceHint">{{ importSource ? '选好工具后，选择要处理的素材' : '添加或生成素材后即可使用工具' }}</p>
-      <label v-if="available.length > 7" class="toolSearch">
+      <p v-if="!mime && available.length" class="sourceHint">{{ importSource ? '选好工具后，选择要处理的素材' : '添加或生成素材后即可使用工具' }}</p>
+      <label v-if="available.length + (actions?.length ?? 0) > 7" class="toolSearch">
         <icon-search :size="15" aria-hidden="true" />
         <input ref="searchInput" v-model.trim="query" type="search" placeholder="搜索工具" aria-label="搜索工具"
           @keydown.stop @keydown.enter="chooseSearchResult" @keydown.down.prevent="menu?.focusFirst(true)" @keydown.esc.prevent="close(true)" />
@@ -42,6 +42,7 @@ import { showNodeError } from "../showNodeError";
 
 const props = defineProps<{
   tools: MediaTool[];
+  actions?: (Pick<CascadeMenuItem, "id" | "label" | "icon"> & { run: () => void })[];
   source?: NodeMediaValue;
   sourceKind?: "image" | "video" | "audio";
   importSource?: (file: File, canCommit: () => boolean) => Promise<string | void>;
@@ -180,17 +181,19 @@ const rootOptions: NonNullable<PopoverProps["popperOptions"]> = {
 
 const items = computed<CascadeMenuItem[]>(() => {
   const { groups } = catalog.value;
+  const actions = props.actions?.map(({ id, label, icon }) => ({ id: `action:${id}`, type: `action:${id}`, label, icon })) ?? [];
   if (query.value) {
     const tokens = normalizeSearch(query.value).trim().split(/\s+/);
     const matches = (text: string) => tokens.every(token => text.includes(token));
-    return [...groups.values()].flatMap(tools => tools.flatMap<CascadeMenuItem>(item => {
+    const matchingTools = [...groups.values()].flatMap(tools => tools.flatMap<CascadeMenuItem>(item => {
       if (matches(item.searchText)) return [item];
       return (item.children ?? []).filter(child => matches(item.searchText + " " + normalizeSearch(child.label)))
         .map(child => ({ ...child, label: `${item.label} · ${child.label}` }));
     }));
+    return [...actions.filter(item => matches(normalizeSearch(item.label))), ...matchingTools];
   }
-  if (!grouped.value) return [...groups.values()].flat();
-  return [...groups].map(([group, children]) => ({ id: group, label: translate(group), icon: children[0]?.icon, children }));
+  if (!grouped.value) return [...actions, ...[...groups.values()].flat()];
+  return [...actions, ...[...groups].map(([group, children]) => ({ id: group, label: translate(group), icon: children[0]?.icon, children }))];
 });
 
 function chooseSearchResult(event: KeyboardEvent) {
@@ -223,9 +226,16 @@ function close(returnFocus = false) {
 }
 
 async function select(id: string) {
+  if (props.disabled) return;
+  const action = props.actions?.find(item => id === `action:${item.id}`);
+  if (action) {
+    close();
+    action.run();
+    return;
+  }
   const entry = catalog.value.commands.get(id);
   const anchor = trigger.value?.$el;
-  if (!entry || props.disabled || !(anchor instanceof HTMLElement)) return;
+  if (!entry || !(anchor instanceof HTMLElement)) return;
   const search = normalizeSearch(query.value);
   const matching = entry.tool.presets?.filter(preset => search.includes(normalizeSearch(translate(preset.label))));
   const command = matching?.length === 1 ? { ...entry, initialValues: { ...matching[0].values, ...entry.initialValues } } : entry;

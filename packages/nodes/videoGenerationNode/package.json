@@ -20,6 +20,7 @@
     "@tabler/icons-vue": "^3.46.0"
   },
   "devDependencies": {
+    "@toonflow/node-image-generation": "workspace:*",
     "@toonflow/node-shared": "workspace:*",
     "@toonflow/node-video": "workspace:*",
     "@toonflow/nodes-scaffold": "workspace:*",

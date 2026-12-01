@@ -1,6 +1,7 @@
 import { IconBackground, IconCube, IconEraser, IconFocus2, IconPhotoScan } from "@tabler/icons-vue";
 import { markMessages } from "@toonflow/i18n/vue";
 import type { MediaTool, MediaToolContext, MediaToolResult } from "@toonflow/node-shared/mediaTools";
+import type { useNodeAi } from "@toonflow/nodes-scaffold/runtime";
 import { runCommand } from "@toonflow/node-shared/mediaCommands";
 import { runMediaModelJob } from "@toonflow/node-shared/mediaModelJob";
 import { readImageBitmap } from "./imageCanvas";
@@ -31,8 +32,25 @@ export const imageTools: MediaTool[] = markMessages<MediaTool[]>([
   ...imageSequenceTools.map(tool => ({ ...tool, get label() { return tool.label; }, editor: imageSequenceEditor })),
 ]);
 
-export async function runImageTool(id: string, context: MediaToolContext): Promise<MediaToolResult[]> {
+export const superResolutionTool: MediaTool = {
+  resultConnection: { sourceHandle: "image", targetHandle: "in" },
+  id: "aliyun-image-superres", label: "阿里云超清", group: "修图", icon: IconPhotoScan, actionLabel: "开始超清",
+  fields: [
+    { key: "mode", label: "模式", type: "select", value: "base", options: [{ value: "base", label: "标准" }, { value: "enhancement", label: "增强" }] },
+    { key: "upscaleFactor", label: "放大倍数", type: "number", value: 2, min: 1, max: 4 },
+    { key: "outputFormat", label: "输出格式", type: "select", value: "jpg", options: ["jpg", "png", "bmp"].map(value => ({ value, label: value.toUpperCase() })) },
+    { key: "outputQuality", label: "JPG 输出质量", type: "number", value: 95, min: 30, max: 100 },
+  ],
+};
+
+export async function runImageTool(id: string, context: MediaToolContext, generateImage: ReturnType<typeof useNodeAi>["generateImage"]): Promise<MediaToolResult[]> {
   const { workspace, source, attachments, signal, outputDirectory, values } = context;
+  if (id === superResolutionTool.id) {
+    return generateImage({
+      providerId: "tokenGo", modelId: id, directory: context.directory, outputDirectory,
+      prompt: "超清", images: [{ path: source.url, mimeType: source.mimeType }], other: values,
+    }, signal);
+  }
   const tool = imageTools.find(item => item.id === id);
   if (!tool) throw new Error("未知的图片工具");
   if (id === imageAlignmentTool.id) return runImageAlignment(context);

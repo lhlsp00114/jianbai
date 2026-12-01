@@ -1,7 +1,6 @@
 import { IconArrowsHorizontal, IconBox, IconCamera, IconFocus2, IconMovie } from "@tabler/icons-vue";
-import { commonGenerationPresetGroup, commonGenerationPresets, defineGenerationPresets, readGenerationPresetInstruction } from "@toonflow/node-shared/generationPresets";
+import { commonGenerationPresets, defineGenerationPresets, readGenerationPresetInstruction } from "@toonflow/node-shared/generationPresets";
 
-export const videoPromptPresetColumns = [["镜头运动"], ["动作与过渡", commonGenerationPresetGroup]] as const;
 export const frameTransitionPresetId = "frameTransition";
 
 export const videoPromptPresets = [

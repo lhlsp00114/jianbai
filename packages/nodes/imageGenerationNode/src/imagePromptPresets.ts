@@ -2,7 +2,7 @@ import { panoramaPromptPresets, readPanoramaPromptInstruction } from "@toonflow/
 import { commonGenerationPresetGroup, commonGenerationPresets, defineGenerationPresets, readGenerationPresetInstruction } from "@toonflow/node-shared/generationPresets";
 import { IconBooks, IconMovie, IconLayoutGrid, IconClockPlus, IconClockMinus, IconUserCircle, IconPhotoEdit, IconCamera, IconUserScan, IconFaceId, IconUser, IconStack2, IconPackage, IconPanoramaHorizontal } from "@tabler/icons-vue";
 
-export const imagePromptPresetColumns = [["分镜叙事", "质感调节"], ["空间与机位", "设定图", commonGenerationPresetGroup]] as const;
+export const imagePromptPresetColumns = [["分镜叙事", "质感调节"], ["空间与机位", "设定图"]] as const;
 
 export const imagePromptPresets = [
   ...panoramaPromptPresets.map(preset => ({ ...preset, group: "空间与机位", icon: IconPanoramaHorizontal })),
@@ -28,7 +28,7 @@ export const imagePromptPresets = [
       id: "continuousStoryboard25",
       group: "分镜叙事",
       icon: IconMovie,
-      label: "25宫格分镜草稿",
+      label: "25宫格连贯分镜",
       description: "参考图和事件描述 → 五行五列的镜头草稿",
       prompt: "生成一张五行五列的分镜草稿，每格等大且分隔清晰。沿用参考图的角色、场景和道具，按从左到右、从上到下的顺序展开同一事件。用简洁的轮廓和姿态突出每格的主要动作，按起因、发展、转折和收束组织画面。版面只保留分镜画格。",
     },
@@ -68,7 +68,7 @@ export const imagePromptPresets = [
       id: "cinematicLighting",
       group: "质感调节",
       icon: IconPhotoEdit,
-      label: "光影与色彩校正",
+      label: "电影级光影校正",
       description: "优化光线层次与整体色彩",
       prompt: "沿用参考图的光源方向，压低过亮的高光，提起阴影中的细节，让明暗过渡自然。保持人物肤色、物体固有色和材质，保留原有主体、构图、姿态与场景。输出一张校正后的画面。",
     },
@@ -85,8 +85,38 @@ export const imagePromptPresets = [
       group: "设定图",
       icon: IconUserScan,
       label: "角色三视图",
-      description: "角色参考图 → 对齐的正面、侧面和背面",
-      prompt: "依据参考图片中的主要角色，生成同一角色的全身三视图设定图，在一张图中从左到右排列正面、侧面、背面。三个人物站姿自然、比例和高度一致、脚底对齐，完整显示头部到脚部。严格保持角色身份、体型、发型、服装结构、配饰、材质、配色和原有画风一致，合理补全未显示部分。采用干净的中性背景与均匀照明，不加入透视夸张、无关道具、文字或水印。",
+      description: "真人角色定妆四视图，含正侧脸特写、正面服装和背面全身",
+      prompt: `生成图中人物的真人形象设定四视图，灰色摄影棚背景，整体为专业真人角色定妆参考板，规整排版，干净简洁，不是海报，不是杂志大片，不要剧情动作，不要复杂场景。
+
+整体版式严格分为上下两部分：上半部分占画面高度三分之一，下半部分占画面高度三分之二。
+上方区域展示两张精细真人面部特写，左侧为正面面部特写，右侧为侧面面部特写。两张特写都以头部与肩颈为主，构图紧凑，清晰展示人物五官、骨骼结构、妆容、发型、头饰与神态。人物面部特征、发型、妆造、头部配饰必须与参考形象严格一致。皮肤质感真实自然，保留毛孔、细纹、绒毛、眉睫、碎发与皮肤受光后的细微起伏，不磨皮，不过度锐化，不做人像美容，呈现高解析真人摄影棚定妆照质感。
+
+下方区域展示两张身体与服装参考图，左右排列。
+
+左侧图片必须是放大后的正面服装展示图，人物采用标准 A-pose 站姿。
+这一张图的重点不是完整全身入镜，而是“人物尺度明显放大”，让角色在画面中占据更大比例。
+左侧图片必须使用更近距离的正面取景，人物从肩颈下方开始入画，到鞋子结束，头部因画面放大而被完整裁切到画面之外。
+请注意，这张图不是普通远距离全身照，而是近距离放大的正面服装图：人物身体在画面中的占比要明显更大，上半身与下半身都要被放大展示，整体视觉效果像时装定妆板中的服装主体展示图。
+人物双肩、双臂、双手、躯干、腰部、腿部、鞋子必须完整保留，画面边缘只允许裁掉头部，不能裁掉手、脚或身体主体。
+左侧这张图必须比右侧背面图看起来更“近”、更“满”、更“放大”，让服装细节和身体比例更突出。
+禁止把左侧图做成普通小比例全身图，禁止人物在左侧图中显得太小，禁止头部仍然留在画面内，禁止只裁掉半个头或留出下巴、嘴巴、鼻子、头发边缘。
+
+右侧图片为背面全身图，标准 A-pose，完整展示从头部到鞋子的背面全身。人物背对镜头，完整保留背面头部、发型背部、服装背面结构、鞋子与整体轮廓，用于展示角色背面造型。右侧这张图为常规完整背面全身展示，人物比例正常，不需要像左图那样放大裁切。
+
+下方两张图必须为同一个人物、同一套服装、同一组配饰、同一身体比例。整体保持超模感修长比例，但不要夸张变形。服装设计、布料层次、鞋子、穿搭风格、服装结构与配饰样式必须严格遵循原图。所有服装与配饰都要呈现真实物理材质质感，布料有自然褶皱、垂坠和厚薄变化，金属有真实反光，皮革、丝绸、纱质等材质表现真实自然。若原图服装为开叉长裙，则左侧正面放大图中人物可自然一条腿向前迈出半步，以展示开叉结构和露腿效果，但整体仍需保持定妆照式稳定姿态，不要做走秀动作。
+
+光线只使用干净统一的摄影棚三点式打光：正左侧主光，正右侧辅助光，后右侧轮廓光。不要杂乱光效，不要彩色灯光，不要强氛围特效。背景为纯净灰色无缝影棚背景。
+
+严格要求：
+上方两张脸部特写占画面上三分之一。
+下方两张身体图占画面下三分之二。
+左下图必须是“放大后的正面服装展示图”，人物在画面中的占比明显更大，头部因近距离取景被完整裁切出画面。
+右下图必须是完整背面全身图。
+禁止左下图做成普通比例全身小图。
+禁止左下图出现任何头部信息。
+禁止左右服装不一致。
+禁止人物比例漂移。
+禁止 AI 油腻感、塑料皮肤感、过度美颜感、廉价 CG 感。`,
     },
     {
       id: "faceThreeViews",
@@ -122,6 +152,9 @@ export const imagePromptPresets = [
     },
   ]),
 ];
+
+export const visibleImagePromptPresets = imagePromptPresets.filter(preset =>
+  preset.group !== commonGenerationPresetGroup && preset.id !== "panoramaCylinder");
 
 export function readImagePresetPrompt(stores: unknown, id: string): string {
   const preset = imagePromptPresets.find(item => item.id === id);

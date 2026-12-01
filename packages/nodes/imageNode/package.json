@@ -10,6 +10,7 @@
     "./handPose": "./src/handPose.ts",
     "./upscaleTiles": "./src/upscaleTiles.ts",
     "./imageUpscaleEditor": "./src/components/imageUpscaleEditor.vue",
+    "./superResolutionBar": "./src/components/superResolutionBar.vue",
     "./imageTools": "./src/imageTools.ts",
     "./imageSequenceTools": "./src/imageSequenceTools.ts",
     "./imageSequenceOptions": "./src/components/imageSequenceOptions.vue",

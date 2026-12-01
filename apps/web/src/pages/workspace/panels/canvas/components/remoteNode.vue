@@ -43,6 +43,12 @@ watch(() => props.component, () => {
   runtimeError.value = "";
   revision.value++;
 }, { flush: "sync" });
+const pendingResult = inject<(id: string) => unknown>("pendingMediaToolResult");
+watch(() => Boolean(pendingResult?.(node.id)), (pending, wasPending) => {
+  if (wasPending && !pending && node.type === "remote-imageNode" && node.data.outputs?.image) {
+    revision.value++;
+  }
+});
 
 async function reloadNode() {
   if (!reload || reloading.value) return;
