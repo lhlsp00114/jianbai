@@ -76,6 +76,7 @@ const previewUrl = computed(() => {
   return reference?.previewable === false ? "" : String(reference?.avatar ?? "");
 });
 let sender: xSender | undefined;
+let publishedModel: string | undefined;
 let resetTask: Promise<void> | undefined;
 
 defineExpose({ insertPreset, insertReferenceAtCursor });
@@ -367,12 +368,19 @@ function getStoredModel(value: AnyTagProps[][]): AnyTagProps[][] {
 function updateModel(value: AnyTagProps[][]) {
   const next = getStoredModel(value);
   // ACT: 旧模型中的预览地址随下次实际编辑清理，避免仅打开文档就触发保存。
-  if (JSON.stringify(getStoredModel(model.value)) !== JSON.stringify(next)) model.value = next;
+  const snapshot = JSON.stringify(next);
+  if (JSON.stringify(getStoredModel(model.value)) !== snapshot) {
+    publishedModel = snapshot;
+    model.value = next;
+  }
   text.value = getPromptText(next);
 }
 
 watch(model, (value) => {
-  if (sender && JSON.stringify(getStoredModel(value)) !== JSON.stringify(getStoredModel(sender.getModel()))) syncModel(value);
+  const snapshot = JSON.stringify(getStoredModel(value));
+  const ownUpdate = snapshot === publishedModel;
+  publishedModel = undefined;
+  if (!ownUpdate && sender && !sender.chatEditor.isComposition && snapshot !== JSON.stringify(getStoredModel(sender.getModel()))) syncModel(value);
 }, { deep: true });
 
 watch(() => props.references, async (options) => {
@@ -414,6 +422,17 @@ watch(senderElement, (element, _previous, onCleanup) => {
     popup.style.zIndex = String(nextZIndex());
   }, { immediate: true });
   const editor = instance.chatElement.richText;
+  // XSender 下一帧才更新文本缓存。先读取当前输入，避免切换节点或父组件回传旧快照。
+  const publishInput = () => {
+    const focused = instance.getSelection().focusNode;
+    if (!focused || !editor.contains(focused)) return;
+    const tag = instance.getCurrentNode()?.instance;
+    if (!tag?.$el.contains(focused) || !focused.isConnected || focused.nodeType !== Node.TEXT_NODE) return;
+    // 与库处理组字时使用同一读取方式，不在输入事件中移动光标。
+    (tag as typeof tag & { compositionUpdate(): void }).compositionUpdate();
+    updateModel(instance.getModel());
+  };
+  editor.addEventListener("input", publishInput);
   const releaseTextHistory = registerTextHistory({
     element: editor,
     async change(direction) {
@@ -494,7 +513,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
   onCleanup(() => {
     releaseTextHistory();
     stopExpandedWatch();
-    updateModel(instance.getModel());
+    editor.removeEventListener("input", publishInput);
     releaseNodeFocus(instance);
     sender = undefined;
     closeMentionMenu();

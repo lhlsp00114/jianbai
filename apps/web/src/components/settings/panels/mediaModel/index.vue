@@ -24,6 +24,7 @@
             <el-text size="small" type="info">{{ item.models.length }} 个模型</el-text>
           </div>
           <el-space class="itemActions" wrap>
+            <providerCostSettings v-if="!item.loadError" :key="item.id" :providerId="item.id" :providerLabel="item.label" />
             <el-popconfirm v-if="upgradeVersion(item)" title="升级会用新版代码覆盖此供应商，自行修改的代码和模型不会保留，连接配置保留。确定升级？" width="280" confirmButtonText="升级" cancelButtonText="取消" @confirm="upgradeProvider(item)">
               <template #reference><el-button text type="warning" :icon="IconArrowUp" :loading="upgradingFile === item.fileName" :disabled="busy || !item.revision">升级</el-button></template>
             </el-popconfirm>
@@ -38,9 +39,10 @@
       </el-card>
     </div>
     <div class="providerActions">
-      <el-button class="addButton" :icon="IconPlus" @click="openAdd">添加供应商</el-button>
+      <el-button class="addButton" :icon="IconPlus" @click="openAdd('builtin')">内置供应商</el-button>
+      <el-button class="addButton" :icon="IconPlus" @click="openAdd('custom')">自定义供应商</el-button>
     </div>
-    <component :is="mediaProviderDialog" v-model="providerDialogVisible" :provider="editingSourceProvider" @added="saveProviderItem" @saved="saveProviderItem" />
+    <component :is="mediaProviderDialog" v-model="providerDialogVisible" :provider="editingSourceProvider" :initialMode="initialMode" @added="saveProviderItem" @saved="saveProviderItem" />
     <component :is="editProviderDialog" v-model="editorVisible" :provider="editingProvider" :readOnly="editingProvider?.id === jianbaiId" @saved="saveProviderItem" />
   </div>
 </template>
@@ -98,7 +100,9 @@ async function loadProviders() {
   }
 }
 
-function openAdd() {
+const initialMode = ref<"builtin" | "custom">("builtin");
+function openAdd(mode: "builtin" | "custom") {
+  initialMode.value = mode;
   mediaProviderDialog.value ??= defineAsyncComponent(() => import("./addCustomProviderDialog.vue"));
   editingSourceProvider.value = undefined;
   providerDialogVisible.value = true;
@@ -106,7 +110,7 @@ function openAdd() {
 
 function editProviderCode(provider: MediaProvider) {
   if (provider.id === "toonflow" || busy.value || !provider.revision) return;
-  openAdd();
+  openAdd("custom");
   editingSourceProvider.value = provider;
 }
 

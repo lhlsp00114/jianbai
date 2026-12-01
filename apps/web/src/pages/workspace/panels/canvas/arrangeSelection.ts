@@ -41,7 +41,18 @@ export function arrangeSelection(flow: ReturnType<typeof useVueFlow>, selection:
     position.x += parentPosition.x;
     position.y += parentPosition.y;
     if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) throw new Error(`节点 ${node.id} 的位置无效`);
-    return { node, position, parentPosition };
+    let cardTop = 0;
+    let cardHeight = height;
+    if (node.type === "remote-imageNode" || node.type === "remote-imageGenerationNode") {
+      const element = flow.vueFlowRef.value?.querySelector<HTMLElement>(`.vue-flow__node[data-id="${CSS.escape(node.id)}"]`);
+      const card = element?.querySelector<HTMLElement>(".nodeSkeleton > .cardContainer");
+      if (element && card && card.offsetHeight) {
+        cardTop = (card.getBoundingClientRect().top - element.getBoundingClientRect().top) / flow.viewport.value.zoom;
+        cardHeight = card.getBoundingClientRect().height / flow.viewport.value.zoom;
+      }
+    }
+    position.y += cardTop;
+    return { node, position, parentPosition, cardTop, cardHeight };
   });
   items.sort((a, b) => mode === "horizontal"
     ? a.position.x - b.position.x || a.position.y - b.position.y
@@ -50,30 +61,30 @@ export function arrangeSelection(flow: ReturnType<typeof useVueFlow>, selection:
   const columns = mode === "horizontal" ? items.length : mode === "vertical" ? 1 : Math.ceil(Math.sqrt(items.length));
   const columnWidths = Array<number>(columns).fill(0);
   const rowHeights = Array<number>(Math.ceil(items.length / columns)).fill(0);
-  items.forEach(({ node }, index) => {
+  items.forEach(({ node, cardHeight }, index) => {
     const column = index % columns;
     const row = Math.floor(index / columns);
     columnWidths[column] = Math.max(columnWidths[column]!, node.dimensions.width);
-    rowHeights[row] = Math.max(rowHeights[row]!, node.dimensions.height);
+    rowHeights[row] = Math.max(rowHeights[row]!, cardHeight);
   });
   let x = origin.x;
   const columnPositions = columnWidths.map(width => {
     const position = x;
-    x += width + 80;
+    x += width + 24;
     return position;
   });
   let y = origin.y;
   const rowPositions = rowHeights.map(height => {
     const position = y;
-    y += height + 80;
+    y += height + 24;
     return position;
   });
-  const positions = items.map(({ node, parentPosition }, index) => {
+  const positions = items.map(({ node, parentPosition, cardTop, cardHeight }, index) => {
     const column = index % columns;
     const row = Math.floor(index / columns);
     const position = {
       x: columnPositions[column]! + (mode === "vertical" ? (columnWidths[column]! - node.dimensions.width) / 2 : 0) - parentPosition.x,
-      y: rowPositions[row]! + (mode === "horizontal" ? (rowHeights[row]! - node.dimensions.height) / 2 : 0) - parentPosition.y,
+      y: rowPositions[row]! + (mode === "horizontal" ? (rowHeights[row]! - cardHeight) / 2 : 0) - cardTop - parentPosition.y,
     };
     if (!Number.isFinite(position.x) || !Number.isFinite(position.y)) throw new Error(`节点 ${node.id} 的排列位置无效`);
     return { node, position };

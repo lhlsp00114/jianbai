@@ -1,22 +1,27 @@
 <template>
   <panel class="canvasMenuPanel" position="top-left">
     <teleport :to="menuTarget || 'body'" :disabled="!menuTarget">
-    <el-card v-show="!menuHidden" class="canvasMenu" :class="{ sharedProjectMenu: !!menuTarget }" shadow="never" :bodyStyle="{ padding: '2px 4px' }">
+    <div v-show="!menuHidden" class="canvasMenu" :class="{ sharedProjectMenu: !!menuTarget }">
       <div class="menuContent">
         <el-input v-model="projectNameDraft" class="workspaceNameInput" :style="{ '--workspaceName': JSON.stringify(projectNameDraft || ' ') }" size="small" :title="directory" :disabled="!workspaceStore.project" aria-label="项目名称"
           @keydown.stop @keydown.enter="saveProjectName" @keydown.esc.prevent="projectNameDraft = workspaceName" @blur="saveProjectName" />
         <el-divider direction="vertical" />
+        <div class="canvasTabs" role="group" aria-label="切换画布">
+          <el-button v-for="canvas in canvasTabs" :key="canvas.id" class="canvasTab" :class="{ active: canvas.id === activeCanvasId }" text
+            :title="canvas.id" :aria-current="canvas.id === activeCanvasId ? 'page' : undefined"
+            :disabled="pickerBusy || editingId !== null || folderDraft !== null" @click="selectEntry({ type: 'file', path: canvas.id, name: canvas.name })">
+            <span class="tabName">{{ canvas.name }}</span>
+          </el-button>
+        </div>
+        <el-button class="canvasMenuButton" text :icon="IconPlus" :disabled="!directory || pickerBusy || editingId !== null || folderDraft !== null" title="新增画布" aria-label="新增画布" @click="handleAddCanvas" />
         <el-popover v-model:visible="canvasListVisible" trigger="click" placement="bottom-start" :width="320" :showArrow="false" :disabled="!directory">
           <template #reference>
-            <el-button class="canvasTrigger" text :loading="busy" :disabled="busy || !directory" aria-label="切换画布" :aria-expanded="canvasListVisible">
-              <span>{{ activeCanvasName }}</span><component :is="canvasListVisible ? IconChevronUp : IconChevronDown" :size="14" aria-hidden="true" />
-            </el-button>
+            <el-button class="canvasMenuButton" text :icon="IconList" :loading="busy" :disabled="busy || !directory" title="搜索画布" aria-label="搜索画布" :aria-expanded="canvasListVisible" />
           </template>
           <div ref="canvasPicker" class="canvasPicker" @keydown.esc="canvasListVisible = false">
             <div class="pickerToolbar">
               <el-input v-model="searchQuery" :prefixIcon="IconSearch" placeholder="搜索画布" aria-label="搜索画布" clearable @keydown.esc.stop="searchQuery = ''" />
               <el-button class="iconButton" text :icon="IconFolderPlus" :disabled="pickerBusy || editingId !== null || folderDraft !== null" title="新建文件夹" aria-label="新建画布文件夹" @click="startFolder" />
-              <el-button class="iconButton" text :icon="IconPlus" :disabled="pickerBusy || editingId !== null || folderDraft !== null" title="新增画布" aria-label="新增画布" @click="handleAddCanvas" />
             </div>
             <el-scrollbar v-loading="loadingTree" maxHeight="min(440px, calc(100dvh - 198px))">
               <el-tree v-if="canvasListVisible" ref="canvasTree" class="canvasTree" :data="treeEntries" nodeKey="path" :props="{ label: 'name', isLeaf: entry => entry.type === 'file' || entry.draft || entry.empty === true }" lazy :load="loadTreeNode" :defaultExpandedKeys="expandedFolders" :autoExpandParent="false" :icon="IconChevronRight" :currentNodeKey="activeCanvasId" :filterNodeMethod="filterEntry" highlightCurrent emptyText="" @nodeClick="selectEntry" @nodeExpand="expandFolder" @nodeCollapse="collapseFolder">
@@ -37,20 +42,23 @@
           </div>
         </el-popover>
       </div>
-    </el-card>
+    </div>
     </teleport>
     <div class="menuExtension"><slot /></div>
   </panel>
-  <panel v-if="otherProviderBalances.length" class="balanceMenuPanel" position="top-right">
+  <panel class="balanceMenuPanel" position="top-right">
     <div class="balanceList" tabindex="0" aria-label="供应商余额">
-      <el-card v-for="item in otherProviderBalances" :key="item.id" class="balanceCard" shadow="never" :bodyStyle="{ padding: '2px 4px' }">
+      <el-button v-if="!multiTenantEnabled" class="balanceTrigger" text :icon="IconKey" title="密钥管理" aria-label="密钥管理" @click="keyManagerVisible = true" />
+      <el-button class="balanceTrigger" text :icon="appearanceDark ? IconMoon : IconSun" :title="appearanceDark ? '切换为浅色模式' : '切换为深色模式'" :aria-label="appearanceDark ? '切换为浅色模式' : '切换为深色模式'" @click="toggleAppearance" />
+      <template v-for="item in otherProviderBalances" :key="item.id">
         <el-button class="balanceTrigger" text :loading="item.loading" :title="item.error || `点击刷新 ${item.label} 余额`" :aria-label="`刷新 ${item.label} 余额`" @click="refreshProviderBalance(item.id)">
           <span class="providerLabel">{{ item.id === "tokenGo" ? "见白" : item.label }}</span>
           <span class="balanceValue"><span v-if="item.id === 'tokenGo'" class="currencySymbol">¥</span>{{ item.balance ? (item.id === "tokenGo" ? jianbaiBalanceFormat : balanceFormat).format(Math.min(item.balance.balance, item.balance.keyBalance ?? Infinity)) : '—' }}<template v-if="item.balance && item.id !== 'tokenGo'"> {{ item.balance.unit }}</template></span>
         </el-button>
-      </el-card>
+      </template>
     </div>
   </panel>
+  <mediaKeyManager v-if="keyManagerVisible && !multiTenantEnabled" @close="keyManagerVisible = false" />
   <el-dropdown ref="itemMenu" trigger="contextmenu" virtualTriggering :virtualRef="menuAnchor" placement="bottom-start" :showArrow="false" :hideOnClick="false" :appendTo="canvasPicker" popperClass="canvasActionMenu" @command="handleItemCommand" @visibleChange="(opened: boolean) => { if (!opened) moveVisible = false; }">
     <template #dropdown>
       <el-dropdown-menu v-if="menuEntry">
@@ -74,11 +82,14 @@
 
 <script setup lang="ts">
 import axios from "axios";
+import mediaKeyManager from "./mediaKeyManager.vue";
+import { multiTenantEnabled, updateUiSettings } from "@/stores/settings";
 import { locale, translate } from "@toonflow/i18n/vue";
 import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from "vue";
 import { Panel, useVueFlow, type FlowExportObject } from "@vue-flow/core";
 import { ElMessage, ElMessageBox, type DropdownInstance, type FilterNodeMethodFunction, type InputInstance, type LoadFunction, type TreeInstance } from "element-plus";
-import { IconVector, IconCheck, IconChevronDown, IconChevronUp, IconChevronRight, IconDots, IconFolder, IconFolderOpen, IconFolderPlus, IconPlus, IconSearch } from "@tabler/icons-vue";
+import { IconCheck, IconChevronRight, IconDots, IconFolder, IconFolderOpen, IconFolderPlus, IconKey, IconList, IconMoon, IconPlus, IconSearch, IconSun, IconVector } from "@tabler/icons-vue";
+import { appearanceDark } from "@/lib/appearance";
 import { useWorkspaceStore } from "@/stores/workspace";
 import useWorkspaceFiles from "@/lib/workspaceFiles";
 import { getCanvasAssetDirectories, isCanvasFile } from "@/pages/workspace/canvasFile";
@@ -94,8 +105,13 @@ const props = defineProps<{
   menuHidden?: boolean;
   activateCanvas?: (id: string, signal?: AbortSignal) => Promise<void>;
   flushSave: (action?: () => Promise<void>) => Promise<void>;
+  getSnapshot: () => FlowExportObject;
 }>();
 const workspaceStore = useWorkspaceStore();
+const keyManagerVisible = ref(false);
+function toggleAppearance() {
+  updateUiSettings({ theme: appearanceDark.value ? "light" : "dark" });
+}
 const otherProviderBalances = computed(() => providerBalances.value.filter(item => item.id !== "toonflow"));
 const balanceFormat = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 6 }));
 const jianbaiBalanceFormat = computed(() => new Intl.NumberFormat(locale.value, { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
@@ -122,7 +138,6 @@ watch(canvases, () => {
   if (boundCanvas.value) activeCanvasId.value = canvases.value.includes(boundCanvas.value) ? boundCanvas.value.id : "";
 }, { flush: "sync" });
 const canvasListVisible = ref(false);
-const activeCanvasName = computed(() => canvases.value.find(canvas => canvas.id === activeCanvasId.value)?.name || translate("选择画布"));
 const busy = ref(false);
 const initialized = ref(false);
 const loadError = ref("");
@@ -131,7 +146,7 @@ const newCanvasId = ref<string | null>(null);
 const nameInput = ref<InputInstance>();
 const canvasName = ref("");
 const renameError = ref("");
-const { toObject, setNodes, setEdges, setViewport } = useVueFlow();
+const { setNodes, setEdges, setViewport } = useVueFlow();
 type CanvasEntry = { path: string; name: string; type: "file" | "directory"; children?: CanvasEntry[]; empty?: boolean; draft?: boolean };
 const folders = inject<ShallowRef<CanvasEntry[]>>("canvasFolders", shallowRef<CanvasEntry[]>([]));
 const loadedDirectories = inject<ShallowRef<string[]>>("canvasLoadedDirectories", shallowRef<string[]>([]));
@@ -151,9 +166,12 @@ const menuAnchor = shallowRef({ getBoundingClientRect: () => new DOMRect() });
 const menuEntry = shallowRef<CanvasEntry>();
 const moveVisible = ref(false);
 let treeRequest = 0;
+const canvasTabs = computed(() => canvases.value
+  .filter(canvas => !canvas.id.split("/").slice(0, -1).some(name => ["assets", ".agent"].includes(name.toLowerCase())))
+  .sort((left, right) => left.id.localeCompare(right.id, "zh-CN", { numeric: true })));
 const treeEntries = computed(() => {
   const entries: CanvasEntry[] = [];
-  const visibleCanvases = canvases.value.filter(canvas => !canvas.id.split("/").slice(0, -1).some(name => ["assets", ".agent"].includes(name.toLowerCase())));
+  const visibleCanvases = canvasTabs.value;
   const directories = new Map<string, CanvasEntry & { children: CanvasEntry[] }>();
   for (const folder of folders.value) directories.set(folder.path, { ...folder, children: [] });
   for (const canvas of visibleCanvases) {
@@ -307,7 +325,13 @@ watch([() => props.directory, () => props.createDefaultCanvas], async ([director
       await applyCanvas(props.initialCanvasId, directory);
       return;
     }
-    await loadDirectory("");
+    try {
+      await loadProjectCanvases(directory, controller.signal);
+    } catch (error) {
+      checkCanvasDirectory(directory, controller.signal);
+      ElMessage.warning(errorMessage(error, "读取画布失败"));
+      await loadDirectory("");
+    }
     checkCanvasDirectory(directory, controller.signal);
     const lastCanvasId = workspaceStore.project?.lastCanvasId;
     let unavailableCanvasId: string | undefined;
@@ -332,7 +356,7 @@ watch([() => props.directory, () => props.createDefaultCanvas], async ([director
         loadError.value = message;
       }
     }
-    // ACT: 根目录无画布时逐层查找，找到即停止；其余目录仍按需加载。
+    // ACT: 完整列表读取失败时，按目录恢复可用画布。
     for (let index = 0; !canvases.value.some(canvas => canvas.id !== unavailableCanvasId) && index < folders.value.length; index++) {
       await loadDirectory(folders.value[index]!.path);
     }
@@ -382,8 +406,12 @@ function peekCanvases() {
 async function getCanvases(signal?: AbortSignal) {
   const directory = getCanvasDirectory(signal);
   const callSignal = AbortSignal.any([treeController.signal, ...(signal ? [signal] : [])]);
-  const loaded = await listCanvases(directory, "", true, callSignal);
-  checkCanvasDirectory(directory, callSignal);
+  return loadProjectCanvases(directory, callSignal);
+}
+
+async function loadProjectCanvases(directory: string, signal: AbortSignal) {
+  const loaded = await listCanvases(directory, "", true, signal);
+  checkCanvasDirectory(directory, signal);
   loadedDirectories.value = ["", ...loaded.folders.map(folder => folder.path)];
   folders.value = loaded.folders;
   mergeCanvases(loaded.canvases);
@@ -422,9 +450,11 @@ async function applyCanvas(canvasId: string, directory: string, signal?: AbortSi
     for (const node of data.nodes) if (node.type === "remote-videoNode" && node.data) delete node.data.exportProgress;
     nextCanvas.flow = { nodes: data.nodes, edges: data.edges, viewport: data.viewport };
   }
-  await props.flushSave();
-  checkCanvasDirectory(directory, signal);
-  if (currentCanvas) currentCanvas.flow = toObject();
+  if (currentCanvas) {
+    await props.flushSave();
+    checkCanvasDirectory(directory, signal);
+    currentCanvas.flow = props.getSnapshot();
+  }
   // 应用画布数据时暂时清空文件名，避免初始化触发自动保存。
   activeCanvasId.value = "";
   setNodes(nextCanvas.flow.nodes);
@@ -480,7 +510,7 @@ async function removeCanvas(canvas: Canvas) {
     }).then(() => true, () => false);
     if (!confirmed) return;
     checkCanvasDirectory(directory);
-    if (activeCanvasId.value === id) await applyCanvas(nextCanvas.id, directory);
+    if (!performFileAction && activeCanvasId.value === id) await applyCanvas(nextCanvas.id, directory);
     const readNodes = async (canvasId: string) => {
       const data = await files.readJson<{ toonflowCanvas?: boolean; nodes?: { id: string; data?: unknown }[] }>(canvasId);
       if (data?.toonflowCanvas !== true || !Array.isArray(data.nodes) || data.nodes.some(node => !node || typeof node.id !== "string")) {
@@ -542,7 +572,7 @@ async function listCanvasEntries(directory: string, path = "", recursive = false
   const files = useWorkspaceFiles(directory);
   const { entries, empty } = await files.list(path, signal);
   const folders: CanvasEntry[] = [];
-  // ACT: 每次只读当前一层；完整查询仅由搜索、Agent 列举及文件操作显式触发。
+  // ACT: 当前目录与项目完整列表共用同一套文件类型和保留目录过滤。
   for (let index = 0; index < entries.length; index++) {
     checkCanvasDirectory(directory, signal);
     const entry = entries[index]!;
@@ -599,6 +629,8 @@ async function handleAddCanvas() {
     searchQuery.value = "";
     newCanvasId.value = canvas.id;
     busy.value = false;
+    canvasListVisible.value = true;
+    await nextTick();
     await editCanvas(canvas);
   } catch (err) {
     if (props.directory === directory) ElMessage.error(errorMessage(err, "新增画布失败"));
@@ -861,26 +893,30 @@ defineExpose({ getCanvases, peekCanvases, initialized, addCanvas, switchCanvas, 
 
   .balanceList {
     display: flex;
-    gap: 6px;
+    gap: 4px;
     max-width: 520px;
     overflow-x: auto;
     scrollbar-width: thin;
 
-    .balanceCard {
+    .balanceTrigger {
       flex-shrink: 0;
+      height: 34px;
+      margin: 0;
+      padding: 0 11px;
+      border: 0;
+      border-radius: 9px;
+      background: var(--workspaceChromeSurface);
+      font-size: 12px;
       font-variant-numeric: tabular-nums;
-      .balanceTrigger {
-        height: 30px;
-        padding: 0 8px;
-        font-size: 13px;
-        :deep(> span) { display: flex; align-items: center; gap: 10px; }
-        .providerLabel { color: var(--el-text-color-secondary); font-size: 12px; }
-        .balanceValue {
-          color: var(--el-text-color-primary);
-          font-size: 14px;
-          font-weight: 600;
-          .currencySymbol { margin-right: 6px; color: var(--el-text-color-secondary); font-size: 12px; font-weight: 400; }
-        }
+
+      &:hover, &:focus-visible { background: var(--el-fill-color); }
+      :deep(> span) { display: flex; align-items: baseline; gap: 9px; }
+      .providerLabel { color: var(--el-text-color-secondary); }
+      .balanceValue {
+        color: var(--el-text-color-primary);
+        font-size: 14px;
+        font-weight: 600;
+        .currencySymbol { margin-right: 3px; color: var(--el-text-color-secondary); font-size: 11px; font-weight: 400; }
       }
     }
   }
@@ -926,7 +962,7 @@ defineExpose({ getCanvases, peekCanvases, initialized, addCanvas, switchCanvas, 
       .moreButton { width: 24px; height: 24px; padding: 0; margin: 0; flex-shrink: 0; opacity: 0; }
 
       &:hover, &:focus-within { .moreButton { opacity: 1; } }
-      @media (hover: none) { .moreButton { opacity: 1; } }
+      @media (hover: none), (any-pointer: coarse) { .moreButton { width: 32px; height: 32px; opacity: 1; } }
     }
   }
 }
@@ -972,20 +1008,22 @@ defineExpose({ getCanvases, peekCanvases, initialized, addCanvas, switchCanvas, 
   .menuContent {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 4px;
 
-    .el-divider { margin: 0 3px; }
+    .el-divider { height: 13px; margin: 0 7px 0 5px; border-color: var(--workspaceChromeDivider); }
 
     .workspaceNameInput {
       width: auto;
-      height: 28px;
-      min-width: 2em;
-      max-width: 180px;
+      height: 30px;
+      min-width: 3em;
+      max-width: 132px;
+      flex: 0 1 auto;
       font-size: 13px;
+      font-weight: 600;
 
       &::after {
         content: var(--workspaceName);
-        padding: 0 7px;
+        padding: 0 8px;
         white-space: pre;
         visibility: hidden;
       }
@@ -993,25 +1031,77 @@ defineExpose({ getCanvases, peekCanvases, initialized, addCanvas, switchCanvas, 
       :deep(.el-input__wrapper) {
         position: absolute;
         inset: 0;
+        padding-inline: 8px;
+        border-radius: 6px;
         background: transparent;
         box-shadow: none;
+
+        &.is-focus { background: var(--el-fill-color); box-shadow: 0 0 0 1px var(--el-border-color) inset; }
       }
 
       :deep(.el-input__inner) {
         font-family: inherit;
         font-weight: inherit;
         letter-spacing: inherit;
+        text-overflow: ellipsis;
       }
     }
 
-    .canvasTrigger {
+    .canvasTabs {
+      display: flex;
       min-width: 0;
-      height: 28px;
-      padding: 0 3px;
-      font-size: 13px;
-      :deep(> span) { display: flex; align-items: center; gap: 4px; min-width: 0; }
-      span { min-width: 0; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+
+      .canvasTab {
+        position: relative;
+        flex: 0 0 auto;
+        min-width: 56px;
+        height: 30px;
+        padding: 0 9px 2px;
+        margin: 0;
+        border-radius: 6px;
+        color: var(--el-text-color-secondary);
+        font-size: 13px;
+
+        &:hover, &:focus-visible, &.active { color: var(--el-text-color-primary); }
+        &.active {
+          background: var(--el-fill-color-light);
+          font-weight: 600;
+
+          &::after {
+            position: absolute;
+            bottom: 1px;
+            left: 50%;
+            width: 14px;
+            height: 2px;
+            border-radius: 2px;
+            background: currentColor;
+            content: "";
+            transform: translateX(-50%);
+          }
+        }
+        &.is-disabled:not(.active) { color: var(--el-text-color-disabled); }
+        &:focus-visible { outline: 1px solid var(--el-text-color-secondary); outline-offset: -2px; }
+        .tabName { display: block; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+      }
     }
+
+    .canvasMenuButton {
+      flex: 0 0 28px;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      margin: 0;
+      border-radius: 6px;
+      color: var(--el-text-color-secondary);
+
+      &:not(.is-disabled):hover, &:focus-visible { color: var(--el-text-color-primary); }
+      &.is-disabled { color: var(--el-text-color-disabled); }
+    }
+
+    .canvasTabs + .canvasMenuButton { margin-left: 4px; }
 
   }
 }

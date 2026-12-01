@@ -1,9 +1,9 @@
 <template>
-  <div class="workspaceMenu">
-    <el-card shadow="never" :bodyStyle="{ padding: '2px 4px' }">
+  <div class="workspaceMenu" :class="{ minimal }">
+    <el-card class="menuCard" shadow="never" :bodyStyle="{ padding: minimal ? '0' : '2px 4px' }">
       <div class="menuContent">
         <el-button class="toolButton" text aria-label="退出项目" title="退出项目" @click="exitVisible = true">
-          <icon-logout :size="18" aria-hidden="true" />
+          <icon-chevron-left :size="16" aria-hidden="true" />
         </el-button>
         <el-button class="toolButton" text :aria-label="hasDesktopUpdate ? '设置，有新版本可用' : '设置'" title="设置" @click="emit('openSettings')">
           <el-badge isDot :hidden="!hasDesktopUpdate">
@@ -25,10 +25,11 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useRouter } from "vue-router";
-import { IconLogout, IconSettings } from "@tabler/icons-vue";
+import { IconChevronLeft, IconSettings } from "@tabler/icons-vue";
 import { hasDesktopUpdate } from "@/stores/desktopUpdate";
 
 const emit = defineEmits<{ openSettings: [] }>();
+defineProps<{ minimal?: boolean }>();
 const router = useRouter();
 const exitVisible = ref(false);
 const leaving = ref(false);
@@ -46,6 +47,21 @@ async function exitProject() {
 
 <style scoped lang="scss">
 .workspaceMenu {
+  &.minimal {
+    flex: 0 0 auto;
+
+    .menuCard { border: 0; background: transparent; }
+
+    .toolButton {
+      width: 30px;
+      height: 30px;
+      border-radius: 6px;
+      color: var(--el-text-color-secondary);
+
+      &:hover, &:focus-visible { color: var(--el-text-color-primary); }
+    }
+  }
+
   .menuContent {
     display: flex;
     align-items: center;

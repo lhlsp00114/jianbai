@@ -11,6 +11,14 @@ on:
       ref:
         description: 留空使用当前选择的版本；签名构建要求与所选工作流版本为同一提交
         type: string
+      skipMac:
+        description: 暂缓发布 macOS
+        type: boolean
+        default: false
+      draftOnly:
+        description: 核对附件后保留 Release 草稿
+        type: boolean
+        default: false
   push:
     tags:
       - "v*"
@@ -28,7 +36,7 @@ jobs:
     if: github.repository == 'lhlsp00114/jianbai'
     uses: ./.github/workflows/debug.yml
     with:
-      target: all
+      target: ${{ inputs.skipMac && 'withoutMac' || 'all' }}
       ref: ${{ inputs.ref || github.sha }}
       version: ${{ inputs.version || github.ref_name }}
       generatePatch: true
@@ -74,33 +82,66 @@ jobs:
             if (object.type !== "commit" || object.sha !== process.env.buildCommit) throw new Error(`${tag} 与构建提交不一致，请使用新版本号或选择该标签对应的代码。`);
           }
           JS
+      - name: 检查同版本 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          releaseVersion: ${{ needs.build.outputs.version }}
+          buildCommit: ${{ needs.build.outputs.commit }}
+        run: |
+          releases="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq \
+            ".[] | select(.tag_name == \"v$releaseVersion\") | [.draft, .target_commitish] | @tsv")"
+          if [[ -n "$releases" && "$releases" != $'true\t'"$buildCommit" ]]; then
+            echo "::error::同版本 Release 已公开或指向其他提交"
+            exit 1
+          fi
       - name: 下载各平台产物
         uses: actions/download-artifact@v8
         with:
           pattern: jianbai-${{ needs.build.outputs.version }}-*
           path: artifacts
           merge-multiple: true
-      - name: 生成下载说明
+      - name: 校验发布文件并生成下载说明
         env:
           releaseVersion: ${{ needs.build.outputs.version }}
+          skipMac: ${{ inputs.skipMac && 'true' || 'false' }}
         run: |
           node --input-type=module <<'JS'
-          import { readdirSync, writeFileSync } from "node:fs";
+          import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 
           const files = readdirSync("artifacts");
           const version = process.env.releaseVersion;
-          const findInstaller = (label, matches) => {
-            const names = files.filter(matches);
-            if (names.length !== 1) throw new Error(`${label} 安装包数量应为 1，实际为 ${names.length}`);
-            return names[0];
+          const includeMac = process.env.skipMac !== "true";
+          const requireAsset = name => {
+            if (!files.includes(name) || !statSync(`artifacts/${name}`).size) throw new Error(`发布附件缺失或为空：${name}`);
+            return name;
           };
-          const windows = findInstaller("Windows x64", name => name === `jianbai-${version}-Setup.exe`);
-          const windowsArm = findInstaller("Windows ARM64", name => name === `jianbai-${version}-win-arm64-Setup.exe`);
-          const macArm = findInstaller("macOS ARM64", name => name === `jianbai-${version}-macos-arm64.pkg`);
-          const macIntel = findInstaller("macOS x64", name => name === `jianbai-${version}-macos-x64.pkg`);
-          const linux = findInstaller("Linux x64", name => name === `jianbai-${version}-linux-x64.deb`);
-          const linuxArm = findInstaller("Linux ARM64", name => name === `jianbai-${version}-linux-arm64.deb`);
-          const android = findInstaller("Android ARM64", name => name === `jianbai-${version}-android-arm64.apk`);
+          const windows = requireAsset(`jianbai-${version}-Setup.exe`);
+          const windowsArm = requireAsset(`jianbai-${version}-win-arm64-Setup.exe`);
+          const macArm = includeMac && requireAsset(`jianbai-${version}-macos-arm64.pkg`);
+          const macIntel = includeMac && requireAsset(`jianbai-${version}-macos-x64.pkg`);
+          const linux = requireAsset(`jianbai-${version}-linux-x64.deb`);
+          const linuxArm = requireAsset(`jianbai-${version}-linux-arm64.deb`);
+          const android = requireAsset(`jianbai-${version}-android-arm64.apk`);
+          for (const [platform, arch, installer] of [
+            ["win", "x64", windows], ["win", "arm64", windowsArm],
+            ["linux", "x64", linux], ["linux", "arm64", linuxArm],
+            ...(includeMac ? [["macos", "arm64", macArm], ["macos", "x64", macIntel]] : []),
+          ]) {
+            const prefix = `stable-${platform}-${arch}`;
+            const readJson = name => JSON.parse(readFileSync(`artifacts/${requireAsset(name)}`, "utf8"));
+            const manifest = readJson(`${prefix}-update.json`);
+            const checksum = readJson(`${prefix}-checksum.json`);
+            if (manifest.schemaVersion !== 1 || manifest.channel !== "stable" || manifest.version !== version
+              || manifest.platform !== platform || manifest.arch !== arch || !manifest.hash || checksum.hash !== manifest.hash
+              || !/^[a-f0-9]{64}$/.test(checksum.tarSha256) || !Number.isSafeInteger(checksum.tarSize) || checksum.tarSize <= 0
+              || !manifest.artifact?.file?.startsWith(`${prefix}-`) || !manifest.artifact.file.endsWith(".tar.zst")) {
+              throw new Error(`桌面更新清单不一致：${prefix}`);
+            }
+            requireAsset(manifest.artifact.file);
+            const packageInfo = platform === "linux" ? manifest.deb : manifest.pkg;
+            if (platform !== "win" && packageInfo?.file !== installer) throw new Error(`安装包与清单不一致：${installer}`);
+            if (packageInfo?.patch) requireAsset(packageInfo.patch.file);
+          }
           const baseUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/releases/download/v${version}`;
           const download = name => `${baseUrl}/${encodeURIComponent(name)}`;
           writeFileSync("releaseBody.md", [
@@ -112,8 +153,10 @@ jobs:
             "| --- | --- |",
             `| 💻 Windows（Intel / AMD，x64） | [⬇️ 下载 Windows x64 安装包](${download(windows)}) |`,
             `| 💻 Windows（ARM64） | [⬇️ 下载 Windows ARM64 安装包](${download(windowsArm)}) |`,
-            `| 🍎 Mac（M 系列芯片） | [⬇️ 下载 M 系列 Mac 安装包](${download(macArm)}) |`,
-            `| 🍎 Mac（Intel 芯片） | [⬇️ 下载 Intel Mac 安装包](${download(macIntel)}) |`,
+            ...(includeMac ? [
+              `| 🍎 Mac（M 系列芯片） | [⬇️ 下载 M 系列 Mac 安装包](${download(macArm)}) |`,
+              `| 🍎 Mac（Intel 芯片） | [⬇️ 下载 Intel Mac 安装包](${download(macIntel)}) |`,
+            ] : []),
             `| 🐧 Linux（Intel / AMD，x64） | [⬇️ 下载 Linux x64 DEB](${download(linux)}) |`,
             `| 🐧 Linux（ARM64） | [⬇️ 下载 Linux ARM64 DEB](${download(linuxArm)}) |`,
             `| 📱 Android（ARM64，Android 8 及以上） | [⬇️ 下载 Android APK](${download(android)}) |`,
@@ -123,24 +166,72 @@ jobs:
             "## 🚀 安装说明",
             "",
             "- 💻 **Windows**：双击下载的安装包，按提示完成安装。ARM64 需要 .NET Framework 4.8.1，较新的 Windows 11 已内置。",
-            "- 🍎 **Mac（macOS 14 及以上）**：双击下载的 `.pkg`，按提示继续安装；安装期间会自动下载并准备必要运行时，完成后从“应用程序”打开见白。",
+            ...(includeMac ? [
+              "- 🍎 **Mac（macOS 14 及以上）**：双击下载的 `.pkg`，按提示继续安装；安装期间会自动下载并准备必要运行时，完成后从“应用程序”打开见白。",
+            ] : []),
             "- 🐧 **Linux（Debian / Ubuntu）**：选择对应架构的 DEB，在下载目录执行 `sudo apt install ./jianbai-版本号-linux-架构.deb`。安装后可在「设置 → 关于」更新。",
             "- 📱 **Android**：在手机上打开 APK，按系统提示允许此来源安装应用。后续版本可直接覆盖安装。",
             "",
-            "两种 Mac 应用使用 Developer ID Application 签名，PKG 安装包使用 Developer ID Installer 签名，并完成 Apple 公证。首次打开时，macOS 仍可能提示确认打开从互联网下载的应用。",
+            includeMac
+              ? "两种 Mac 应用使用 Developer ID Application 签名，PKG 安装包使用 Developer ID Installer 签名，并完成 Apple 公证。首次打开时，macOS 仍可能提示确认打开从互联网下载的应用。"
+              : "本版 macOS 安装包暂缓发布。",
             "",
             "---",
             "",
           ].join("\n"));
           JS
-      - name: 发布安装包及更新文件
+      - name: 上传安装包及更新文件到草稿
+        id: draft
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.build.outputs.version }}
           target_commitish: ${{ needs.build.outputs.commit }}
           name: 见白 ${{ needs.build.outputs.version }}
-          make_latest: true
+          draft: true
+          overwrite_files: false
           body_path: releaseBody.md
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: artifacts/*
+      - name: 核对草稿附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+          releaseId: ${{ steps.draft.outputs.id }}
+          releaseVersion: ${{ needs.build.outputs.version }}
+          buildCommit: ${{ needs.build.outputs.commit }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/$releaseId" > release.json
+          node --input-type=module <<'JS'
+          import { createHash } from "node:crypto";
+          import { createReadStream, readFileSync, readdirSync, statSync } from "node:fs";
+
+          const release = JSON.parse(readFileSync("release.json", "utf8"));
+          if (!release.draft || release.tag_name !== `v${process.env.releaseVersion}` || release.target_commitish !== process.env.buildCommit) {
+            throw new Error("Release 草稿版本或构建提交不一致");
+          }
+          const files = readdirSync("artifacts");
+          if (release.assets.length !== files.length) throw new Error("草稿附件数量与构建产物不一致");
+          for (const name of files) {
+            const path = `artifacts/${name}`;
+            const asset = release.assets.find(item => item.name === name);
+            const hash = createHash("sha256");
+            for await (const chunk of createReadStream(path)) hash.update(chunk);
+            if (asset?.state !== "uploaded" || asset.size !== statSync(path).size || asset.digest !== `sha256:${hash.digest("hex")}`) {
+              throw new Error(`草稿附件与构建产物不一致：${name}`);
+            }
+          }
+          JS
+      - name: 公开发布并设为 Latest
+        if: ${{ !inputs.draftOnly }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          releaseId: ${{ steps.draft.outputs.id }}
+          releaseVersion: ${{ needs.build.outputs.version }}
+          buildCommit: ${{ needs.build.outputs.commit }}
+        run: |
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$releaseId" \
+            -F draft=false -f make_latest=true --jq .html_url
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          taggedCommit="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$releaseVersion" --jq .sha)"
+          test "$latest" = "v$releaseVersion"
+          test "$taggedCommit" = "$buildCommit"

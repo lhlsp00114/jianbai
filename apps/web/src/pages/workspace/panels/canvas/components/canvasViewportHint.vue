@@ -93,10 +93,22 @@ watch(viewportEmpty, empty => {
 }
 
 @container canvasWorkspace (max-width: 1040px) {
-  .canvasViewportHint { bottom: 104px; }
+  [data-canvas-layout="default"] .canvasViewportHint { bottom: 104px; }
 }
 
 @container canvasWorkspace (max-width: 768px) {
-  :global(.vue-flow:has(.canvasMiniMap) .canvasViewportHint) { bottom: 270px; }
+  .vue-flow:has(.canvasMiniMap) .canvasViewportHint { bottom: 230px; }
+  [data-canvas-layout="default"] .vue-flow:has(.canvasMiniMap) .canvasViewportHint { bottom: 270px; }
+}
+
+@container canvasWorkspace (max-width: 390px) {
+  [data-agent-position="bottomRight"] .canvasViewportHint { bottom: 108px; }
+
+  @media (max-height: 720px) {
+    .sideToolbar .canvasViewportHint {
+      left: calc(50% + 27px);
+      max-width: calc(100% - 84px);
+    }
+  }
 }
 </style>

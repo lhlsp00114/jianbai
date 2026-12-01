@@ -12,7 +12,7 @@
       :active="activePanel === 'canvas'"
       :createDefaultCanvas="createDefaultCanvas"
       :menuTarget="projectMenuTarget"
-      :settingsVisible="settingsVisible" />
+      :settingsVisible="workspaceDialogOpen" />
     <keep-alive :key="workspaceStore.project?.directory" :max="1">
       <documentPanel
         v-if="activePanel === 'document'"
@@ -28,8 +28,10 @@
         :fileAction="performFileAction"
         :saveNode="saveDocumentNode" />
     </keep-alive>
-    <workspaceMenu class="workspaceMenu" @openSettings="settingsVisible = true" />
-    <div ref="projectMenuTarget" class="projectMenuTarget" />
+    <div class="workspaceHeader">
+      <workspaceMenu minimal @openSettings="settingsVisible = true" />
+      <div ref="projectMenuTarget" class="projectMenuTarget" />
+    </div>
     <div class="workspaceTools">
       <workspacePanelSwitcher class="panelSwitcher" :activePanel="activePanel" :showComic="isComicProject" @change="switchPanel" />
       <el-tooltip v-if="!agentVisible" content="见白 Agent" placement="top" :showArrow="false" :hideAfter="0">
@@ -46,6 +48,7 @@
         </div>
       </div>
     </el-dialog>
+    <modelInstallDialog ref="modelInstaller" />
   </main>
 </template>
 
@@ -57,10 +60,9 @@ import axios from "axios";
 import { ElMessage, ElMessageBox } from "element-plus";
 import type { AgentMention } from "@toonflow/server/agent/types";
 import settings from "@/components/settings/index.vue";
-import modelLoginGuide from "@/components/modelLoginGuide.vue";
-import { multiTenantEnabled, toonflowAccountToken } from "@/stores/settings";
-import { useWorkspaceStore } from "@/stores/workspace";
+import modelInstallDialog from "@/components/settings/panels/pluginMarket/modelInstallDialog.vue";
 import { generalSettings } from "@/stores/settings";
+import { useWorkspaceStore } from "@/stores/workspace";
 import { shortcutLabel, canvasShortcutFields } from "@/lib/canvasShortcuts";
 import type { CanvasTextHistory } from "@toonflow/node-shared/canvasTextHistory";
 import { registerWorkspaceControl, waitForControlValue } from "@/lib/mcpControl";
@@ -126,8 +128,10 @@ const agentVisible = ref(false);
 const agentWidth = ref(0);
 const settingsVisible = ref(false);
 const settingsDialog = ref<InstanceType<typeof settings>>();
+const modelInstaller = ref<InstanceType<typeof modelInstallDialog>>();
+const workspaceDialogOpen = computed(() => settingsVisible.value || !!modelInstaller.value?.visible);
 provide("openSettingsPanel", (id: string) => settingsDialog.value?.openPanel(id));
-provide("modelLoginGuide", computed(() => !multiTenantEnabled.value && !toonflowAccountToken.value ? modelLoginGuide : undefined));
+provide("openModelInstaller", (id: string) => modelInstaller.value?.open(id));
 const helpVisible = ref(false);
 const shortcutsVisible = ref(false);
 
@@ -193,6 +197,7 @@ registerWorkspaceControl({
   getState: () => ({
     directory: workspaceStore.project?.directory ?? null,
     canvasId: canvasPanelRef.value?.canvasId || null,
+    canvasIds: canvasPanelRef.value?.canvasIds ?? [],
     panel: activePanel.value,
     tools: canvasPanelRef.value?.canvasReady ? canvasPanelRef.value.getCanvasContext()?.tools ?? [] : [],
     document: documentPanelRef.value?.getDocument(false),
@@ -223,12 +228,12 @@ registerWorkspaceControl({
       checkDirectory();
       return panel.getDocument();
     }
-    if (!(await switchPanel("canvas"))) throw new Error("画布面板无法打开");
-    const context = await waitForControlValue(
+    const context = request.canvasId ? await canvasPanelRef.value?.resolveCanvasContext(request.canvasId, callSignal) : await waitForControlValue(
       () => (canvasPanelRef.value?.canvasReady || (!canvasPanelRef.value?.canvasId && canvasPanelRef.value?.canvasListReady) ? canvasPanelRef.value.getCanvasContext() : undefined),
       callSignal
     );
     checkDirectory();
+    if (!context) throw new Error("目标画布不可用");
     return context.call({ name: request.name, args: request.args }, callSignal);
   },
 });
@@ -359,6 +364,19 @@ function saveDocumentNode(directory: string, canvasPath: string, nodeId: string,
   overflow: clip;
   background-color: var(--el-bg-color);
 
+  :deep(.workspaceMenu > .el-card),
+  :deep(.canvasMenu),
+  :deep(.balanceCard),
+  :deep(.canvasControlsCard),
+  .panelSwitcher,
+  .cornerSearch,
+  .toolMenu {
+    background: color-mix(in srgb, var(--el-bg-color-overlay) 70%, transparent);
+    backdrop-filter: blur(6px);
+    border-color: var(--el-border-color-light);
+    box-shadow: var(--el-box-shadow-light);
+  }
+
   .canvasPanel {
     position: absolute;
     inset: 0;
@@ -372,19 +390,89 @@ function saveDocumentNode(directory: string, canvasPath: string, nodeId: string,
     }
   }
 
-  .workspaceMenu {
+  .workspaceHeader {
     position: absolute;
     top: 15px;
     left: 15px;
-    z-index: 5;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(50% - 112px);
+    padding: 2px 5px;
+    border-radius: 9px;
+    background: var(--workspaceChromeSurface);
+
+    .projectMenuTarget { min-width: 0; }
+
+    @media (max-width: 640px) {
+      right: 15px;
+      max-width: none;
+      align-items: flex-start;
+      background: transparent;
+
+      .projectMenuTarget { margin-top: 40px; }
+    }
   }
-  .projectMenuTarget { position: absolute; top: 15px; left: 90px; z-index: 6; }
+
+  &.sideToolbar {
+    .workspaceTools .bottomTools {
+      display: contents;
+
+      .toolMenu {
+        position: absolute;
+        top: 50%;
+        left: 15px;
+        z-index: 5;
+        transform: translateY(-50%);
+
+        .toolMenuContent {
+          flex-direction: column;
+        }
+      }
+
+      .agentButton {
+        right: 15px;
+        bottom: 15px;
+        left: auto;
+        z-index: 5;
+      }
+    }
+
+    :deep(.menuExtension) {
+      left: 54px;
+      .assetLibrary { max-width: calc(100cqw - 84px); }
+    }
+  }
+
+  &[data-agent-position="topRight"] {
+    .workspaceTools .bottomTools .agentButton { top: 15px; bottom: auto; }
+  }
+  @container canvasWorkspace (min-width: 1041px) {
+    &:has(.cornerSearch) :deep(.balanceMenuPanel),
+    &[data-agent-position="topRight"]:has(.agentButton) :deep(.balanceMenuPanel) {
+      right: 50px;
+      max-width: calc(50% - 140px);
+    }
+  }
+
+  @container workspaceTools (max-width: 390px) {
+    &[data-agent-position="bottomRight"] .workspaceTools .bottomTools .agentButton { bottom: 65px; }
+  }
 
   .workspaceTools {
     position: absolute;
     inset: 0;
     width: 100%;
     pointer-events: none;
+
+    .cornerSearch {
+      position: absolute;
+      top: 15px;
+      right: 15px;
+      z-index: 5;
+      pointer-events: auto;
+    }
 
     .panelSwitcher {
       position: absolute;

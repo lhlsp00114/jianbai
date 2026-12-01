@@ -102,7 +102,7 @@ export function configureAgentRequests(session: AgentSession, limits?: { maxRequ
         if (configured?.route && (model.provider !== configured.publicProviderId || model.id !== configured.model.id)) {
           throw new Error("模型路由与当前运行时不匹配");
         }
-        const provider = configured?.route ? configured.provider : getConfiguredProviders().find(item => item?.id === model.provider);
+        const provider = configured?.route ? configured.provider : getConfiguredProviders(true).find(item => item?.id === model.provider);
         const auth = await session.modelRuntime.getAuth(model, { apiKey: options?.apiKey, env: options?.env, signal: options?.signal });
         const apiKey = options?.apiKey ?? auth?.auth.apiKey;
         if (!configured?.route && model.provider.toLowerCase() === "toonflow" && (!provider || provider.apiKey !== apiKey)) {

@@ -241,7 +241,8 @@ async function generateScript() {
     const directory = references.some(item => item.dataType === "IMAGE") ? (await files.getWorkspaceFiles().list()).directory : undefined;
     signal.throwIfAborted();
     progress.value = "正在拆解剧本、提取资产与编写分镜";
-    editorOpen.value = true; document.value.rawResponse = ""; generating.value = true;
+    document.value.rawResponse = "";
+    generating.value = true;
     const result = await ai.generate({ ...getNodeModelIdentity(model), systemPrompt: scriptSystemPrompt, prompt: buildScriptPrompt(input), references, directory, signal,
       onEvent(event) {
         if (disposed || signal.aborted) return;
@@ -323,12 +324,15 @@ async function createMedia(kind: MediaKind, ids: string[], assetsOnly: boolean, 
   .referenceList { margin: 8px 0; }
   .promptArea { min-height: 100px; margin-top: 8px; }
   .manualPromptHint { display: flex; align-items: center; min-height: 100px; color: var(--el-text-color-placeholder); font-size: 14px; }
-  .promptFooter { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
-  .promptActions { display: flex; align-items: center; gap: 10px; }
+  .promptFooter { display: flex; align-items: center; justify-content: flex-start; gap: 12px; margin-top: 8px; }
+  .promptActions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
   .manualModeLabel { color: var(--el-text-color-secondary); font-size: 13px; }
   .sendButton { width: 40px; height: 40px; }
   .errorMessage { color: var(--el-color-danger); font-size: 12px; line-height: 1.6; }
   :deep(.promptInputWrap) { margin: 0; }
+  :deep(.promptInputWrap .expandButton) { top: -28px; right: 0; }
+  :deep(.promptInputWrap:has(.expandButton) .promptInput .chat-rich-text > [contenteditable]),
+  :deep(.promptInputWrap:has(.expandButton) .promptInput .chat-placeholder-wrap) { padding-right: 0; }
   :deep(.promptInput) { min-height: 100px; }
 }
 </style>

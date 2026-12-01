@@ -2,6 +2,12 @@ import { onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import parse from "semver/functions/parse";
 import http from "@/lib/http";
 import type { CustomProvider } from "@/stores/settings";
+import apiMart from "@/assets/providerIcons/apiMart.webp";
+import compshare from "@/assets/providerIcons/compshare.webp";
+import metaso from "@/assets/providerIcons/metaso.svg";
+import weimetaai from "@/assets/providerIcons/weimetaai.svg";
+
+export const builtinProviderIcons: Record<string, string> = { apiMart, compshare, metaso, weimetaai };
 
 type BuiltinVendor = { id: string; name: string; description: string; updateTime: number; version?: string };
 export type BuiltinLanguageProvider = CustomProvider & {

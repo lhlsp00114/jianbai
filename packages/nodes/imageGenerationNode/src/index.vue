@@ -4,7 +4,7 @@
     v-bind="nodeProps"
     :class="{ outpaintNode: outpaintVisible, layerSplitActive: layerSplit?.active }"
     v-model:bottomVisible="node.selected"
-    :topVisible="node.selected && !outpaintVisible && editor?.mode !== 'smartEdit' && !layerSplit?.active"
+    :topVisible="node.selected && !superResolutionVisible && !outpaintVisible && editor?.mode !== 'smartEdit' && !layerSplit?.active"
     topWidth="max-content"
     contentPadding="2px"
     :resizeAspectRatio="(previewUrl || inpaintGuideUrl) && imageNaturalHeight ? imageNaturalWidth / imageNaturalHeight : undefined"
@@ -13,7 +13,7 @@
     :downloadUrl="previewUrl"
     :downloadName="outputFile?.url.split(/[\\/]/).at(-1)"
     @fullscreen="mediaHistoryRef?.openViewer()"
-    :bottomWidth="660"
+    :bottomWidth="superResolutionVisible ? 'max-content' : 660"
     :style="nodePreviewStyle">
     <template v-if="imageResolution" #titleMeta><span :title="`${imageResolution} 像素`" :aria-label="`图片分辨率：${imageResolution}`">{{ imageResolution }}</span></template>
     <template #contextActions><eagleMenuItem :file="outputFile" /></template>
@@ -22,12 +22,14 @@
       <el-button :icon="IconSparkles" :disabled="generating || deleting || uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting || panorama?.busy || !previewUrl" text title="智能改图" aria-label="智能改图" @click.stop="startEditor('smartEdit')">智能改图</el-button>
       <el-button class="panoramaButton" :icon="IconPanoramaHorizontal" :disabled="generating || deleting || uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting || panorama?.busy || !previewUrl" text title="全景图" aria-label="全景图" @click.stop="panorama?.open($event)">全景图<icon-chevron-down class="menuChevron" :size="14" /></el-button>
       <el-button :icon="IconArrowsMaximize" :disabled="generating || deleting || uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting || outpaintPrompt?.creating" text title="扩图" aria-label="扩图" @click.stop="openOutpaint">扩图</el-button>
+      <el-button text :icon="superResolutionTool.icon" :disabled="toolsDisabled || toolDialog?.busy || !outputFile" @click.stop="superResolutionVisible = true">超清</el-button>
       <el-button :icon="IconSun" :disabled="generating || deleting || uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="打光" aria-label="打光" @click.stop="openLighting">打光</el-button>
       <el-button :icon="IconCameraRotate" :disabled="generating || deleting || uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="多角度" aria-label="多角度" @click.stop="openMultiAngle">多角度</el-button>
       <el-button :icon="IconLayoutGrid" :disabled="generating || deleting || uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl" :loading="gridSplit?.splitting" text title="宫格切分" aria-label="宫格切分" @click.stop="gridSplit?.open($event)">宫格切分</el-button>
       <el-button text :disabled="generating || deleting || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting || !previewUrl" title="图层分离" aria-label="图层分离" @click.stop="layerSplit?.open()">图层分离</el-button>
       <imageEditMenu :loading="creatingRotation" :disabled="generating || deleting || uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" @rotate="createRotation(outputFile)" @crop="startEditor('crop')" @color="startEditor('color')" />
-      <imageAgentMenu :disabled="!outputFile" />
+      <mediaToolMenu :tools="imageTools" :source="outputFile" sourceKind="image" :disabled="toolsDisabled || toolDialog?.busy"
+        :actions="[{ id: 'collage', label: '拼图', icon: IconLayoutGrid, run: () => collage?.open() }]" @select="openTool" />
     </template>
     <template #topRightActions>
       <el-button :icon="IconPencil" :disabled="generating || deleting || uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="标记" aria-label="标记" @click.stop="startEditor('mark')" />
@@ -57,18 +59,21 @@
       <imageOutpaint v-if="outpaintVisible" ref="outpaintPrompt" :src="imagePreviewUrl" :target="outpaintTarget" :sourceWidth="imageNaturalWidth" :sourceHeight="imageNaturalHeight" :models="models" :createDraft="createOutpaint" :disabled="generating || deleting || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting" @close="outpaintVisible = false" />
       <mediaHistory
         ref="mediaHistoryRef"
-        v-if="(node.selected || skeleton?.documentTarget) && !editor?.mode && !outpaintVisible"
+        :hideControls="(!node.selected && !skeleton?.documentTarget) || !!editor?.mode || outpaintVisible"
         mediaType="image"
         inline
         replaceable
+        historyOnPreview
         :current="outputFile"
-        :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting"
+        :disabled="generating || deleting || uploading || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting || toolDialog?.busy"
         @open="skeleton?.focusNode()"
         @select="outputs.image = { dataType: 'IMAGE', value: $event }"
         @upload="fileInput?.click()" />
     </div>
     <template v-if="editor?.mode !== 'mark' && editor?.mode !== 'crop' && editor?.mode !== 'color'" #bottom>
-      <div v-if="lightingVisible" ref="lightingTarget" />
+      <superResolutionBar v-if="superResolutionVisible" :disabled="toolsDisabled || toolDialog?.busy" @close="superResolutionVisible = false"
+        @generate="choice => { toolDialog?.open(choice, true); superResolutionVisible = false; }" />
+      <div v-else-if="lightingVisible" ref="lightingTarget" />
       <div v-else-if="multiAngleVisible" ref="multiAngleTarget" />
       <div v-else-if="editor?.mode === 'smartEdit'" class="smartEditArea">
         <div ref="smartEditToolbar" />
@@ -108,7 +113,7 @@
               :sizes="sizeOptions"
               :ratios="ratioOptions"
               :disabled="generating || deleting || !selectedModel" />
-            <promptPresets :presets="imagePromptPresets" :columns="imagePromptPresetColumns" :selected="data.prompt" :disabled="generating || deleting || uploading" @select="insertPromptPreset($event).catch(error => showNodeError(error, '插入提示词预设失败'))" />
+            <promptPresets :presets="visibleImagePromptPresets" :columns="imagePromptPresetColumns" :selected="data.prompt" :disabled="generating || deleting || uploading" @select="insertPromptPreset($event).catch(error => showNodeError(error, '插入提示词预设失败'))" />
             <div class="generationActions">
               <el-button class="promptAction" :icon="IconLanguage" text :loading="promptAction === 'translate'" :disabled="!!promptAction || generating || deleting || uploading || !data.prompt.trim()" title="将当前提示词翻译成英文" aria-label="翻译提示词" @click="runPromptAction('translate')" />
               <el-button class="promptAction" :icon="IconWand" text :loading="promptAction === 'optimize'" :disabled="!!promptAction || generating || deleting || uploading || !data.prompt.trim()" title="按原语言优化当前提示词" aria-label="优化提示词" @click="runPromptAction('optimize')" />
@@ -116,7 +121,7 @@
                 class="sendButton"
                 :icon="generating || pendingRecovery ? IconPlayerStop : IconArrowUp"
                 :loading="cancelling"
-                :disabled="cancelling || deleting || uploading || (!generating && !pendingRecovery && (editor?.busy || !generationPrompt || !selectedModel))"
+                :disabled="cancelling || deleting || uploading || toolDialog?.busy || (!generating && !pendingRecovery && (editor?.busy || !generationPrompt || !selectedModel))"
                 :title="generating || pendingRecovery ? '停止本地等待，不会撤销已提交的供应商任务或保证退费' : '生成图片'"
                 :aria-label="generating || pendingRecovery ? '停止本地等待' : '生成图片'"
                 @click="generating || pendingRecovery ? generationState.cancel().catch(error => showNodeError(error, '停止等待失败')) : startGeneration().catch((error) => showNodeError(error, '图片生成失败'))" />
@@ -132,6 +137,8 @@
   <imagePanorama ref="panorama" :src="imagePreviewUrl" :source="outputFile" :disabled="generating || deleting || uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting" @open="openPanorama" />
   <imageGridSplit ref="gridSplit" :src="imagePreviewUrl" :disabled="generating || deleting || uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy" :active="node.selected" />
   <imageViewer v-if="inpaintPreviewVisible && inpaintGuideUrl" :urlList="[inpaintGuideUrl]" :downloadUrl="inpaintGuideUrl" downloadName="inpaint-guide.png" @close="inpaintPreviewVisible = false" />
+  <imageCollage ref="collage" />
+  <mediaToolDialog ref="toolDialog" :file="outputFile" :src="imagePreviewUrl" :disabled="toolsDisabled" :run="(tool, context) => runImageTool(tool, context, ai.generateImage)" />
 </template>
 
 <script setup lang="ts">
@@ -155,6 +162,7 @@ import { getPromptText } from "@toonflow/node-shared/promptText";
 import { getModelFormValues, useImageModelForm } from "@toonflow/node-shared/useModelForm";
 import promptInput from "@toonflow/node-shared/promptInput";
 import promptPresets from "@toonflow/node-shared/promptPresets";
+import { resolveGenerationPresets } from "@toonflow/node-shared/generationPresets";
 import generationPromptPanel from "@toonflow/node-shared/generationPromptPanel";
 import { getStylePrompt } from "@toonflow/node-shared/stylePresets";
 import { getCompositionPrompt } from "@toonflow/node-shared/compositionPrompts";
@@ -163,6 +171,12 @@ import { getCameraPrompt, isCameraSettings } from "@toonflow/node-shared/cameraP
 import referenceItem from "@toonflow/node-shared/referenceItem";
 import referenceActions from "@toonflow/node-shared/referenceActions";
 import mediaHistory from "@toonflow/node-shared/mediaHistory";
+import mediaToolMenu from "@toonflow/node-shared/mediaToolMenu";
+import mediaToolDialog from "@toonflow/node-shared/mediaToolDialog";
+import type { MediaToolSelection } from "@toonflow/node-shared/mediaTools";
+import superResolutionBar from "@toonflow/node-image/superResolutionBar";
+import { imageTools, runImageTool, superResolutionTool } from "@toonflow/node-image/imageTools";
+import imageCollage from "@toonflow/node-image/imageCollage";
 import imageGridSplit from "@toonflow/node-image/imageGridSplit";
 import imageViewer from "@toonflow/node-shared/imageViewer";
 import imageLayerSplit from "@toonflow/node-image/imageLayerSplit";
@@ -170,7 +184,6 @@ import imageEditor from "@toonflow/node-image/imageEditor";
 import imageSmartEdit from "@toonflow/node-image/imageSmartEdit";
 import { useImageRotation } from "@toonflow/node-image/useImageRotation";
 import imageEditMenu from "@toonflow/node-image/imageEditMenu";
-import imageAgentMenu from "@toonflow/node-image/imageAgentMenu";
 import { buildInpaintRequest, useImageInpaint, type ImageInpaint } from "@toonflow/node-image/imageInpaint";
 import imageLighting from "@toonflow/node-image/imageLighting";
 import imagePanorama from "@toonflow/node-image/imagePanorama";
@@ -179,7 +192,7 @@ import imageMultiAngle from "@toonflow/node-image/imageMultiAngle";
 import imageGenerationSettings from "@toonflow/node-shared/imageGenerationSettings";
 import imageOutpaint from "@toonflow/node-image/outpaint";
 import { buildOutpaintPrompt, defaultOutpaintPromptInstruction, readOutpaintPrompt, type OutpaintDraftInput } from "@toonflow/node-image/imageOutpaint";
-import { imagePromptPresets, imagePromptPresetColumns, readImagePresetPrompt } from "./imagePromptPresets";
+import { imagePromptPresets, imagePromptPresetColumns, readImagePresetPrompt, visibleImagePromptPresets } from "./imagePromptPresets";
 
 defineOptions({
   inheritAttrs: false,
@@ -221,7 +234,7 @@ if (data.value.inpaint?.mode === "outpaint") {
     data.value.promptModel = savedPrompt.prompt.split("\n").map(text => [{ type: "Write", text }]);
   }
 }
-const readPresetPrompt = inject<(id: string) => string>("imagePresetPromptInstruction", id => readImagePresetPrompt(undefined, id));
+const readPresetPrompt = inject<(id: string) => string>("generationPresetPromptInstruction", id => readImagePresetPrompt(undefined, id));
 const readOutpaintInstruction = inject<() => string>("imageOutpaintPromptInstruction", () => defaultOutpaintPromptInstruction);
 const previousPanoramaPreset = panoramaPromptPresets.find(preset => buildPanoramaPrompt(preset.mode) === data.value.prompt.trim());
 if (previousPanoramaPreset) {
@@ -248,6 +261,7 @@ const providerTarget = ref<HTMLElement>();
 const uploading = ref(false);
 const fileInput = ref<HTMLInputElement>();
 const { createRotation, creatingRotation } = useImageRotation();
+const collage = ref<InstanceType<typeof imageCollage>>();
 const gridSplit = ref<InstanceType<typeof imageGridSplit>>();
 const layerSplit = ref<InstanceType<typeof imageLayerSplit>>();
 const editorPreview = ref<HTMLElement>();
@@ -258,6 +272,7 @@ const outpaintVisible = ref(false);
 const generateInpaint = useImageInpaint((input, signal, recoveryData) => generationState.generate("image", input, signal, recoveryData));
 const paintToolbar = ref<HTMLElement>();
 const lighting = ref<InstanceType<typeof imageLighting>>();
+const superResolutionVisible = ref(false);
 const lightingTarget = ref<HTMLElement>();
 const lightingVisible = ref(false);
 const multiAngle = ref<InstanceType<typeof imageMultiAngle>>();
@@ -284,6 +299,12 @@ const generationState = useNodeGeneration(outputs, () => generationController?.a
   },
 });
 const { generating, elapsedLabel, pendingRecovery, cancelling } = generationState;
+const toolDialog = ref<InstanceType<typeof mediaToolDialog>>();
+const toolsDisabled = computed(() => !!(
+  generating.value || deleting.value || uploading.value || outpaintVisible.value || layerSplit.value?.active
+  || editor.value?.busy || lighting.value?.generating || multiAngle.value?.generating || panorama.value?.visible
+  || panorama.value?.busy || gridSplit.value?.splitting
+));
 let generation: Promise<void> | undefined;
 let modelsRequest: Promise<void> | undefined;
 watch(generating, value => { if (!value && !disposed && !deleting.value && !models.value.length) void loadModels().catch(error => showNodeError(error, "模型读取失败")); });
@@ -301,12 +322,11 @@ async function insertPromptPreset(id: string) {
   if ("ratio" in preset) data.value.ratio = preset.ratio;
 }
 function getGenerationPrompt(text: string) {
-  const prompt = text.trim().replace(/\{\{preset ([a-zA-Z0-9]+)\}\}/g, (value, id: string) => {
+  const prompt = resolveGenerationPresets(text, id => {
     const variation = variationPresets.find(preset => preset.id === id);
-    if (variation) return data.value[variation.field] || value;
+    if (variation) return data.value[variation.field];
     const preset = imagePromptPresets.find(item => item.id === id);
-    if (!preset) return value;
-    return readPresetPrompt(preset.id);
+    return preset ? readPresetPrompt(preset.id) : undefined;
   });
   return [
     data.value.inpaint?.mode === "outpaint" ? buildOutpaintPrompt(prompt, data.value.inpaint.outpaintContext, readOutpaintInstruction()) : prompt,
@@ -343,6 +363,7 @@ function getGenerationInput(prompt: string): Omit<NodeImageRequest, "directory">
   return input;
 }
 const outputFile = computed(() => outputs.value.image?.dataType === "IMAGE" ? outputs.value.image.value : undefined);
+watch([() => node.selected, () => outputFile.value?.url], () => { superResolutionVisible.value = false; });
 watch([outputFile, () => data.value.inpaint?.guide], ([file, guide], [previousFile, previousGuide]) => {
   outpaintVisible.value = false;
   if (file && previousFile && guide === previousGuide) return;
@@ -418,7 +439,7 @@ async function replaceOutput(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
   input.value = "";
-  if (!file || generating.value || deleting.value || uploading.value || layerSplit.value?.splitting || lighting.value?.generating || multiAngle.value?.generating || panorama.value?.busy || disposed) return;
+  if (!file || generating.value || deleting.value || uploading.value || layerSplit.value?.splitting || lighting.value?.generating || multiAngle.value?.generating || panorama.value?.busy || toolDialog.value?.busy || disposed) return;
   const mimeType = getMediaMimeType(file);
   if (!mimeType.startsWith("image/")) return void showNodeError("请选择图片文件", "图片替换失败");
   if (!file.size || file.size > 100 * 1024 * 1024) return void showNodeError("图片不能为空且不能超过 100 MB", "图片替换失败");
@@ -496,6 +517,7 @@ async function runPromptAction(action: "translate" | "optimize") {
 
 
 async function startGeneration() {
+  if (toolDialog.value?.busy) throw new Error("图片工具处理中，请等待完成");
   if (cancelling.value) throw new Error("任务正在取消，请稍后重试");
   if (generating.value) throw new Error("图片正在生成，请等待完成");
   if (layerSplit.value?.splitting) throw new Error("图层分离进行中，请等待完成");
@@ -570,9 +592,11 @@ async function startGeneration() {
 }
 
 nodeEvent.on("save", (reason) => {
+  if (reason === "reload" && toolDialog.value?.busy) throw new Error("图片工具处理中，请完成后再刷新节点");
   if (reason === "reload" && (editor.value?.mode === "smartEdit" || generating.value || uploading.value || deleting.value || editor.value?.busy || lighting.value?.generating || multiAngle.value?.generating || panorama.value?.busy || layerSplit.value?.splitting)) throw new Error("图片处理中，请完成后再刷新节点");
 });
 nodeEvent.on("delete", async () => {
+  if (toolDialog.value?.busy) throw new Error("图片工具处理中，请稍后删除节点");
   if (editor.value?.mode === "smartEdit") throw new Error("请先退出智能改图，再删除图片生成节点");
   if (uploading.value || lighting.value?.generating || multiAngle.value?.generating || panorama.value?.busy || layerSplit.value?.splitting || (editor.value?.busy && !generating.value)) throw new Error("图片处理中，请稍后删除节点");
   deleting.value = true;
@@ -594,6 +618,14 @@ async function resizeImage(event: Event) {
   imageWidth.value = getMediaPreviewSize(image.naturalWidth, image.naturalHeight).width;
   await nextTick();
   updateNodeInternals();
+}
+
+function openTool(choice: MediaToolSelection) {
+  if (toolsDisabled.value || toolDialog.value?.busy || !outputFile.value) return;
+  editor.value?.cancel();
+  lightingVisible.value = false;
+  multiAngleVisible.value = false;
+  toolDialog.value?.open(choice);
 }
 
 function openPanorama() {

@@ -10,7 +10,7 @@
     :style="{ width: '350px', '--textNodeBackground': textBackground || undefined }"
     @fullscreen="editing = true">
     <template v-if="manualWriting" #top><div ref="manualToolbar" /></template>
-    <div ref="textContentElement" class="textContent" :class="{ empty: !manualWriting && !outputs.text.value.trim(), resized, manualWriting }" :style="{ backgroundColor: textBackground || undefined }">
+    <div ref="textContentElement" class="textContent" :class="{ empty: !manualWriting && !previewText.trim(), resized, manualWriting }" :style="{ backgroundColor: textBackground || undefined }">
       <el-alert v-if="documentState.error" :title="documentState.error" type="error" :closable="false" showIcon>
         <el-button text size="small" :disabled="generating || textReloading" @click="editing = true">查看并复制当前正文</el-button>
         <el-button text size="small" :disabled="generating" :loading="textReloading" @click="reloadText">重新读取磁盘</el-button>
@@ -18,7 +18,7 @@
       <div v-if="manualWriting && textReady" class="inlineEditor nowheel" :class="{ nodrag: inlineEditing, nopan: inlineEditing }" @pointerdown="handleInlinePointerdown" @mousedown="handleInlineMousedown" @dblclick.stop="enterInlineEditing" @keydown="handleInlineKeydown">
         <markdownEditor ref="inlineEditor" v-model="outputs.text.value" v-model:backgroundColor="textBackground" compact expandable :contentEditable="inlineEditing" :toolbarTarget="manualToolbar" :toolbarVisible="!!manualToolbar && !editing" :downloadUrl="downloadUrl" :downloadName="`${nodeProps.label || '文本'}.md`" :files="textFiles" :path="textPath" :active="!editing" :disabled="generating || textReloading" :readonly="!!documentState.error" ariaLabel="编写文本内容" @expand="editing = true" />
       </div>
-      <div v-else-if="!outputs.text.value.trim() && textReady" class="emptyState">
+      <div v-else-if="!previewText.trim() && textReady" class="emptyState">
         <div class="emptyIcon">
           <textNodeIcon :size="34" stroke="1.4" />
         </div>
@@ -42,8 +42,8 @@
           </button>
         </div>
       </div>
-      <div v-if="!manualWriting && outputs.text.value.trim() && previewReady" class="textPreview nopan nowheel" aria-label="文本内容">
-        <markdownPreview :modelValue="outputs.text.value" :files="textReady ? textFiles : undefined" :path="textPath" :active="previewReady" />
+      <div v-if="!manualWriting && previewText.trim() && previewReady" class="textPreview nopan nowheel" aria-label="文本内容">
+        <markdownPreview :modelValue="previewText" :files="textReady ? textFiles : undefined" :path="textPath" :active="previewReady" />
       </div>
       <div v-if="!manualWriting && outputs.text.value.trim()" class="textActions nodrag nopan" @pointerdown.stop @mousedown.stop @dblclick.stop>
         <el-button :icon="IconCopy" :disabled="generating || !textReady || textReloading" text title="复制正文" aria-label="复制正文" @click.stop="copyText">复制</el-button>
@@ -70,7 +70,9 @@
             </el-option-group>
           </modelSelect>
           <div class="promptActions">
-            <el-button class="sendButton" :icon="IconArrowUp" :loading="generating" :disabled="!prompt.trim() || !selectedModel || generating || !textReady || textReloading || !!documentState.error" title="生成" aria-label="生成" @click="generateText" />
+            <el-button v-if="musicPromptMode" text :disabled="quickActionBusy || generating || !textReady || textReloading || !!documentState.error" @click="useQuickAction('text2music')">连接音乐生成</el-button>
+            <el-button v-if="generationController" class="sendButton" :icon="IconPlayerStop" text title="停止生成" aria-label="停止生成" @click="generationController.abort()" />
+            <el-button v-else class="sendButton" :icon="IconArrowUp" :loading="generating" :disabled="!prompt.trim() || !selectedModel || generating || !textReady || textReloading || !!documentState.error" title="生成" aria-label="生成" @click="generateText" />
           </div>
         </div>
       </el-card>
@@ -84,11 +86,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onMounted, ref, shallowRef, watch } from "vue";
 import { ElAlert, ElButton, ElCard, ElDialog, ElOption, ElOptionGroup, ElMessage, ElMessageBox } from "element-plus";
-import { IconEdit, IconSparkles, IconArrowUp, IconPencil, IconVideo, IconPhoto, IconMusic, IconCopy } from "@tabler/icons-vue";
+import { IconEdit, IconSparkles, IconArrowUp, IconPlayerStop, IconPencil, IconVideo, IconPhoto, IconMusic, IconCopy } from "@tabler/icons-vue";
 import textNodeIcon from "@toonflow/node-shared/textNodeIcon";
-import { getNodeModelIdentity, getNodeModelKey, nodeSkeleton, nodeTools, useNode, useNodeModelSelection, validateConnection, z, type NodeAiModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
+import { getNodeModelIdentity, getNodeModelKey, useNodeModelMemory, nodeSkeleton, nodeTools, useNode, useNodeModelSelection, validateConnection, z, type NodeAiModel, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
 import { useVueFlow } from "@vue-flow/core";
 import { groupNodeModels } from "@toonflow/node-shared/groupNodeModels";
 import modelLabel from "@toonflow/node-shared/modelLabel";
@@ -161,8 +163,12 @@ const model = computed({ get: () => data.value.model ?? "", set: (value: string)
 const models = ref<NodeAiModel[]>([]);
 const modelsLoading = ref(false);
 const generating = ref(false);
+const generationController = shallowRef<AbortController>();
+const streamingText = ref("");
+const previewText = computed(() => streamingText.value || outputs.value.text.value);
 const quickActionBusy = ref(false);
 const selectedModel = useNodeModelSelection(models, model);
+const audioModelMemory = useNodeModelMemory("audio");
 const modelGroups = computed(() => groupNodeModels(models.value));
 const textReady = ref(false);
 const textReloading = ref(false);
@@ -197,8 +203,6 @@ nodeEvent.on("save", async (reason) => {
   await textLoading;
   if (!textReady.value) throw new Error("文本尚未加载，无法保存");
   if (reason === "reload" && generating.value) throw new Error("文本正在生成，请完成后再刷新节点");
-  // 普通编辑已由 watcher 入队；生成中补存当前片段，不因画布保存重复写未改动的文本。
-  if (generating.value) saveText(outputs.value.text.value);
   let pending: Promise<void>;
   do {
     pending = textSaving;
@@ -305,11 +309,11 @@ async function useQuickAction(type: string) {
   if (!action || quickActionBusy.value || !textReady.value || textReloading.value || generating.value || documentState.error) return;
   quickActionBusy.value = true;
   try {
-    if (type === "text2video") {
-      if (await createVideoGenerationNode()) activateManualWriting("text2video");
+    if (type === "text2video" || type === "text2music") {
+      if (await createGenerationNode(type === "text2music")) activateManualWriting(type === "text2music" ? "write" : type);
       return;
     }
-    if (type === "image2prompt" && !await createImageReferenceNode()) return;
+    if (type === "image2prompt" && !refList.value.some(item => item.dataType === "IMAGE") && !await createImageReferenceNode()) return;
     if (type === "image2prompt") data.value.promptAction = type;
     if (action.autoOpen) {
       activateManualWriting("write");
@@ -319,7 +323,6 @@ async function useQuickAction(type: string) {
       data.value.prompt = action.placeholder;
       data.value.promptModel = [[{ type: "Write", text: action.placeholder }]];
     }
-    if (type === "text2music") activateManualWriting("text2music");
     node.selected = true;
   } finally { quickActionBusy.value = false; }
 }
@@ -362,9 +365,10 @@ function activateManualWriting(action: string) {
   node.selected = true;
 }
 
-async function createVideoGenerationNode() {
-  const type = "remote-videoGenerationNode";
-  if (!flow.nodeTypes?.value?.[type]) { ElMessage.error("请先启用视频生成节点插件"); return false; }
+async function createGenerationNode(music: boolean) {
+  const type = music ? "remote-audioGenerationNode" : "remote-videoGenerationNode";
+  const label = music ? "音频生成" : "视频生成";
+  if (!flow.nodeTypes?.value?.[type]) { ElMessage.error(`请先启用${label}节点插件`); return false; }
   if (flow.findNode(node.id) !== node) { ElMessage.error("文本节点已变化，请重新操作"); return false; }
   const nodeId = crypto.randomUUID();
   const width = 360;
@@ -376,16 +380,23 @@ async function createVideoGenerationNode() {
       && position.y < y + 420 && position.y + (other.dimensions.height || 300) > y) y = position.y + (other.dimensions.height || 300) + 40;
   }
   return batchHistory(async () => {
-    if (flow.findNode(node.id) !== node || !flow.nodeTypes?.value?.[type]) throw new Error("画布或视频生成节点已变化，请重新操作");
+    let musicModel: string | undefined;
+    if (music) {
+      const choices = (await ai.getMediaModels()).filter(item => item.type === "audio" && item.modelId === "music");
+      const choice = choices.find(item => getNodeModelKey(item) === audioModelMemory.get()) ?? choices[0];
+      if (!choice) throw new Error("请先在供应商设置中启用音乐生成模型");
+      musicModel = getNodeModelKey(choice);
+    }
+    if (flow.findNode(node.id) !== node || !flow.nodeTypes?.value?.[type]) throw new Error(`画布或${label}节点已变化，请重新操作`);
     try {
-      flow.addNodes({ id: nodeId, type, position: { x, y }, data: { label: "视频生成", ...(outputs.value.text.value.trim() ? { prompt: outputs.value.text.value.trim(), promptModel: [[{ type: "Write", text: outputs.value.text.value.trim() }]] } : {}) } });
+      flow.addNodes({ id: nodeId, type, position: { x, y }, data: { label, ...(musicModel ? { model: musicModel } : {}) } });
       await nextTick();
       const sourceNode = flow.findNode(node.id);
       const targetNode = flow.findNode(nodeId);
       const edge = { id: crypto.randomUUID(), source: node.id, sourceHandle: "text", target: nodeId, targetHandle: "in" };
-      if (!sourceNode || !targetNode || !validateConnection(edge, { sourceNode, targetNode, nodes: flow.getNodes.value, edges: flow.getEdges.value })) throw new Error("文本无法连接到视频生成节点");
+      if (!sourceNode || !targetNode || !validateConnection(edge, { sourceNode, targetNode, nodes: flow.getNodes.value, edges: flow.getEdges.value })) throw new Error(`文本无法连接到${label}节点`);
       flow.addEdges(edge);
-      if (!flow.findEdge(edge.id)) throw new Error("视频生成节点连接失败");
+      if (!flow.findEdge(edge.id)) throw new Error(`${label}节点连接失败`);
       // 保留文本节点选中状态，让创建完成后仍显示文本工具栏；这里只更新选中标记，不删除任何节点。
       flow.setNodes(flow.getNodes.value.map(item => ({ ...item, selected: item.id === node.id })));
       flow.nodesSelectionActive.value = false;
@@ -394,7 +405,7 @@ async function createVideoGenerationNode() {
       throw error;
     }
   }).then(() => true, error => {
-    ElMessage.error(error instanceof Error ? error.message : "创建视频生成节点失败");
+    ElMessage.error(error instanceof Error ? error.message : `创建${label}节点失败`);
     return false;
   });
 }
@@ -436,10 +447,17 @@ async function createImageReferenceNode() {
 async function generateText() {
   const choice = selectedModel.value;
   if (!textReady.value || textReloading.value || documentState.error || generating.value || !choice || !prompt.value.trim()) return;
+  const controller = new AbortController();
+  generationController.value = controller;
   generating.value = true;
-  let text = "";
+  streamingText.value = "";
   try {
-    if (refList.value.some(item => item.value === undefined)) throw new Error("引用节点暂无内容，请先补充引用内容");
+    const emptyReferences = refList.value.flatMap((item, index) => {
+      if (item.value !== undefined && !(item.dataType === "STRING" && !item.value.trim())) return [];
+      const label = flow.findNode(item.source)?.data.label;
+      return [label ? `参考 ${index + 1}「${label}」` : `参考 ${index + 1}`];
+    });
+    if (emptyReferences.length) throw new Error(`${emptyReferences.join("、")}暂无内容，请补充内容或移除引用`);
     const references = refList.value
       .filter(item => item.value !== undefined && (item.dataType === "STRING" || item.dataType === "IMAGE" || item.dataType === "VIDEO" || item.dataType === "FILE"))
       .map(item => item.dataType === "STRING" ? { dataType: item.dataType, value: item.value } : { dataType: item.dataType, value: { ...item.value } });
@@ -453,20 +471,34 @@ async function generateText() {
       references,
     };
     const directory = references.some(item => item.dataType !== "STRING") ? (await textFiles.list()).directory : undefined;
+    controller.signal.throwIfAborted();
     const result = await ai.generate({
+      signal: controller.signal,
       ...input,
       directory,
       onEvent(event) {
-        if (event.type === "text") outputs.value.text.value = text += event.delta;
+        if (!controller.signal.aborted && event.type === "text") streamingText.value += event.delta;
       },
     });
+    controller.signal.throwIfAborted();
+    generationController.value = undefined;
+    if (result.truncated) {
+      streamingText.value = result.text;
+      throw new Error(outputs.value.text.value.trim() ? "模型达到输出上限，已保留原正文" : "模型达到输出上限，仅收到部分正文");
+    }
+    if (!result.text.trim()) throw new Error("模型未返回正文");
     outputs.value.text.value = result.text;
+    await saveText(result.text);
   } catch (error) {
     if (error instanceof Error && error.name !== "AbortError") ElMessage.error(error.message);
   } finally {
-    // 卸载会取消请求并停止 watcher，生成收尾必须自行保存已收到的正文。
-    try { await saveText(outputs.value.text.value); }
-    catch (error) { ElMessage.error(error instanceof Error ? error.message : "文本保存失败"); }
+    generationController.value = undefined;
+    if (!outputs.value.text.value.trim() && streamingText.value.trim()) {
+      outputs.value.text.value = streamingText.value;
+      try { await saveText(streamingText.value); }
+      catch (error) { ElMessage.error(error instanceof Error ? error.message : "文本保存失败"); }
+    }
+    streamingText.value = "";
     generating.value = false;
   }
 }

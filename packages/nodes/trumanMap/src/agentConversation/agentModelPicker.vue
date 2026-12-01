@@ -1,6 +1,6 @@
 <template>
   <div class="agentModelPicker">
-    <el-popover v-model:visible="visible" trigger="click" placement="top-start" :width="300" :offset="10" :showArrow="false" popperClass="agentModelPopover" :popperStyle="{ padding: '16px', maxWidth: 'calc(100vw - 24px)' }">
+    <el-popover v-model:visible="visible" trigger="click" placement="top-start" :width="300" :offset="10" :showArrow="false" popperClass="trumanMapAgentModelPopover" :popperStyle="{ padding: '16px', maxWidth: 'calc(100vw - 24px)' }">
       <template #reference>
         <el-button class="modelButton" text :disabled="disabled" aria-label="模型与思考强度设置" :title="selected ? `${selected.label}${levels.length ? ` · 思考${reasoningLabel}` : ''}` : '选择模型'">
           <modelLabel class="modelName" :label="selected?.label ?? (loading ? '读取模型…' : '选择模型')" :providerId="selected?.providerId" :modelId="selected?.modelId" />
@@ -10,13 +10,13 @@
       </template>
       <el-form class="modelOptions" labelPosition="top" @submit.prevent>
         <el-form-item label="模型">
-          <el-select :modelValue="selected ? modelValue : ''" filterable :disabled="disabled" :teleported="false" :loading="loading" placeholder="选择模型" aria-label="选择模型" :noDataText="loading ? '读取模型…' : '请先在 Toonflow 设置中添加文本模型'" @update:modelValue="select">
+          <modelSelect :modelValue="selected ? modelValue : ''" filterable :disabled="disabled" :teleported="false" :loading="loading" placeholder="选择模型" aria-label="选择模型" :noDataText="loading ? '读取模型…' : '请先在 Toonflow 设置中添加文本模型'" @update:modelValue="select">
             <el-option-group v-for="group in groups" :key="group.id" :label="group.label">
               <el-option v-for="model in group.models" :key="model.key" :label="model.label" :value="model.key">
                 <modelLabel :label="model.label" :providerId="model.providerId" :modelId="model.modelId" />
               </el-option>
             </el-option-group>
-          </el-select>
+          </modelSelect>
         </el-form-item>
         <el-form-item v-if="levels.length" label="思考强度">
           <div class="reasoningGrid" role="radiogroup" aria-label="思考强度" :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }">
@@ -34,9 +34,10 @@
 
 <script setup lang="ts">
 import { computed, ref, useId, watch } from "vue";
-import { ElButton, ElForm, ElFormItem, ElOption, ElOptionGroup, ElPopover, ElSelect } from "element-plus";
+import { ElButton, ElForm, ElFormItem, ElOption, ElOptionGroup, ElPopover } from "element-plus";
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-vue";
 import modelLabel from "@toonflow/node-shared/modelLabel";
+import modelSelect from "@toonflow/node-shared/modelSelect";
 import type { ThinkingLevel } from "../singleAgent";
 
 /**
@@ -103,7 +104,7 @@ defineExpose({ open });
   }
 }
 
-.agentModelPopover {
+.trumanMapAgentModelPopover {
   .modelOptions {
     .el-form-item { margin-bottom: 14px; &:last-child { margin-bottom: 0; } }
     .el-form-item__label { margin-bottom: 6px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 18px; }

@@ -44,7 +44,7 @@
           </ul>
         </div>
       </el-popover>
-      <el-button v-if="!parentFile" text circle aria-label="新建对话" title="新建对话" @click="emit('newChat')"><icon-message-plus :size="16" /></el-button>
+      <el-button v-if="!parentFile" text circle aria-label="新建对话" title="新建对话" @click="emit('newChat')"><icon-plus :size="16" /></el-button>
       <el-popover v-if="!parentFile" v-model:visible="historyVisible" trigger="click" placement="bottom-end" :width="280" :showArrow="false" @show="emit('history')">
         <template #reference>
           <el-button text circle :loading="loading" :icon="IconHistory" :aria-expanded="historyVisible" aria-label="历史对话" title="历史对话" />
@@ -90,7 +90,7 @@ import type { AgentHistory } from "./types";
 import type { AgentSubAgent } from "@toonflow/server/agent/types";
 import nodeToolsDialog from "./nodeToolsDialog.vue";
 import {
-  IconMessagePlus, IconHistory,
+  IconPlus, IconHistory,
   IconX, IconPencil, IconTrash,
   IconMessageCircle, IconCheck, IconAdjustmentsHorizontal,
   IconArrowLeft, IconUsersGroup,

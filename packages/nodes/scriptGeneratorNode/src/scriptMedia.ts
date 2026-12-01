@@ -4,10 +4,10 @@ import { useNode, useVueFlow, type Node, type Edge } from "@vue-flow/core";
 import { useNodeToolsContext, useNodeInputs, validateConnection, type NodeMediaModel, type NodeOutput, getNodeModelIdentity, getNodeModelKey } from "@toonflow/nodes-scaffold/runtime";
 import { isNodeOutput } from "@toonflow/nodes-scaffold/values";
 import { getModelFormValues } from "@toonflow/node-shared/useModelForm";
-import { assetImage, type AssetReference, type MediaKind, type ScriptDocument } from "./scriptData";
+import { assetImage, assetPrompt, type AssetReference, type MediaKind, type ScriptDocument } from "./scriptData";
 
 type MediaPlan = { id: string; label: string; prompt: string; duration?: number; references: AssetReference[]; missing?: string[]; previous?: string; assign: (id: string) => void };
-export type MediaReport = { id: string; nodeId?: string; label: string; message: string; failed?: boolean };
+export type MediaReport = { id: string; nodeId?: string; label: string; message: string; status: "success" | "skipped" | "failed"; failed?: boolean };
 
 export function useScriptMedia() {
   const { node } = useNode();
@@ -39,11 +39,12 @@ export function useScriptMedia() {
     if (!ratios.includes(ratio)) throw new Error("当前模型不支持画幅 " + ratio + "，可选：" + ratios.join("、"));
     if (assetsOnly && data.assets.some(asset => ids.includes(asset.id) && (!asset.name.trim() || !asset.description.trim()))) throw new Error("请先补全资产名称和视觉描述");
     const plans: MediaPlan[] = assetsOnly ? data.assets.filter(asset => ids.includes(asset.id)).map(asset => ({
-      id: asset.id, label: asset.name, prompt: options.prompt || [data.style, asset.name + "：" + asset.description, "单独展示该资产，保持外观特征清晰一致"].filter(Boolean).join("\n"),
+      id: asset.id, label: asset.name, prompt: options.prompt || [data.style, assetPrompt(asset), "单独展示该资产，保持外观特征清晰一致"].filter(Boolean).join("\n"),
       references: asset.source && asset.sourceHandle ? [{ source: asset.source, sourceHandle: asset.sourceHandle, label: asset.name }] : [],
       previous: asset.imageNodeId, assign: id => { asset.imageNodeId = id; },
     })) : data.shots.filter(shot => ids.includes(shot.id)).map(shot => {
       const image = shot.imageNodeId ? inputs.getSourceValue(shot.imageNodeId, "image") : undefined;
+      if (kind === "video" && shot.imageNodeId && image?.dataType !== "IMAGE") throw new Error("镜头 " + (data.shots.indexOf(shot) + 1) + " 已绑定分镜图，但图片尚未生成完成，请完成分镜图后再创建视频");
       const firstFrame = kind === "video" && image?.dataType === "IMAGE";
       const linked = data.assets.filter(asset => shot.assetIds.includes(asset.id));
       const references = firstFrame ? [{ source: shot.imageNodeId!, sourceHandle: "image", label: "分镜首帧" }]
@@ -141,9 +142,9 @@ export function useScriptMedia() {
     });
     for (const item of prepared) {
       const note = item.plan.missing?.length ? "；关联资产“" + item.plan.missing.join("、") + "”还没有图片，未作为参考" : "";
-      if (signal.aborted) { onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: "已创建，未继续启动" }); continue; }
+      if (signal.aborted) { onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: "已创建，未继续启动", status: "skipped" }); continue; }
       try {
-        if (!start) { onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: (item.reused ? "沿用已有关联节点" : "已创建，尚未生成") + note }); continue; }
+        if (!start) { onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: (item.reused ? "沿用已有关联节点" : "已创建，尚未生成") + note, status: "success" }); continue; }
         const deadline = Date.now() + 15000;
         while (!tools().list([item.id], ["node:setConfig"]).next().value) {
           signal.throwIfAborted();
@@ -154,13 +155,13 @@ export function useScriptMedia() {
         if (!target) throw new Error("关联节点已不存在");
         const output = target.data.outputs?.[kind];
         const task = target.data.mediaTask;
-        if (isNodeOutput(output) && output.dataType === kind.toUpperCase()) { onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: "已有生成结果，未重复提交" }); continue; }
-        if (task && task.state !== "failed" && task.state !== "cancelled") { onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: "已有运行中或待确认任务，请到关联节点查看，未重复提交" }); continue; }
+        if (isNodeOutput(output) && output.dataType === kind.toUpperCase()) { onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: "已有生成结果，未重复提交", status: "skipped" }); continue; }
+        if (task && task.state !== "failed" && task.state !== "cancelled") { onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: "已有运行中或待确认任务，请到关联节点查看，未重复提交", status: "skipped" }); continue; }
         for (const reference of item.references) if (inputs.getSourceValue(reference.source, reference.sourceHandle)?.dataType !== "IMAGE") throw new Error("参考资产“" + reference.label + "”尚无图片，请先完成资产图生成");
         await tools().call({ nodeId: item.id, name: "node:setConfig", args: { ...getNodeModelIdentity(model!), ratio, ...(kind === "image" ? { ...(options.size ? { size: options.size } : {}), ...(options.other ? { other: options.other } : {}) } : {}), ...(kind === "video" ? { duration: item.plan.duration } : {}) } }, signal);
         await tools().call({ nodeId: item.id, name: kind === "image" ? "node:generateImage" : "node:generateVideo", args: {} }, signal);
-        onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: "已启动，进度与结果请在关联节点查看" + note });
-      } catch (error) { onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: error instanceof Error ? error.message : "启动失败", failed: true }); }
+        onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: "已启动，进度与结果请在关联节点查看" + note, status: "success" });
+      } catch (error) { onReport({ id: item.plan.id, nodeId: item.id, label: item.plan.label, message: error instanceof Error ? error.message : "启动失败", status: "failed", failed: true }); }
     }
   }
   function saveAsset(asset: ScriptDocument["assets"][number]) {

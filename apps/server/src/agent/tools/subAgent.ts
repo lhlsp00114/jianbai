@@ -21,6 +21,7 @@ const parameters = z.strictObject({
 export async function createSubAgentTool({ cwd, tools, canvas, generationMode, runTask, ...modelOptions }: SubAgentModel & {
   cwd: string; tools: ToolDefinition[]; canvas?: CanvasContext;
   generationMode?: AgentGenerationMode;
+  generationPreferences?: import("@/agent/runtime/types").GenerationPreferences;
   runTask: (name: string, task: string, signal?: AbortSignal, onProgress?: (text: string) => void) => Promise<{ result: SubAgentResult; usage: ReturnType<typeof emptyUsage> }>;
 }): Promise<ToolDefinition> {
   if (tools.some(tool => tool.name === "subAgent")) throw new Error("工具名称 subAgent 已被内置子任务工具占用");

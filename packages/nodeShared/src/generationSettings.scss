@@ -20,9 +20,12 @@
   .modelOptions {
     margin-top: 18px;
     padding-top: 16px;
-    &.gifOptions :deep(.el-row) {
-      row-gap: 10px;
-      > .el-col:first-child { grid-column: 1 / -1; }
+    &.imageOptions {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      .imageDimensions,
+      :deep(.el-col:has(.imageDimensions, .qualityChoices)) { grid-column: 1 / -1; }
     }
     :deep(.el-row) {
       display: grid;
@@ -74,72 +77,19 @@
     font-weight: 400;
   }
 
-  .sizeOptions {
-    display: flex;
-    gap: 4px;
-    padding: 3px;
-    border-radius: 8px;
-    background: var(--el-fill-color-light);
-    margin-bottom: 18px;
-    .el-radio-button {
-      flex: 1;
-      --el-radio-button-checked-bg-color: var(--el-color-primary-light-9);
-      --el-radio-button-checked-text-color: var(--el-color-primary);
-      --el-radio-button-checked-border-color: var(--el-color-primary);
+  .sizeOptions { margin-bottom: 18px; }
 
-      :deep(.el-radio-button__inner) {
-        width: 100%;
-        padding: 8px 12px;
-        border: 1px solid transparent;
-        border-radius: 6px;
-        background: transparent;
-        box-shadow: none;
-
-        &:hover { color: var(--el-text-color-primary); }
-      }
-
-      &.is-active :deep(.el-radio-button__inner) {
-        border-color: var(--el-border-color);
-        color: var(--el-text-color-primary);
-        background: var(--el-fill-color);
-      }
-    }
+  :deep(.el-segmented) {
+    width: 100%;
+    --el-segmented-bg-color: var(--el-fill-color-light);
+    --el-segmented-color: var(--el-text-color-secondary);
+    --el-segmented-item-selected-bg-color: var(--el-fill-color-dark);
+    --el-segmented-item-selected-color: var(--el-text-color-primary);
+    --el-segmented-item-hover-bg-color: transparent;
+    --el-segmented-item-hover-color: var(--el-text-color-primary);
   }
 
-  .ratioOptions {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 8px;
-
-    .ratioButton {
-      height: 54px;
-      margin: 0;
-      padding: 8px 4px;
-      color: var(--el-text-color-secondary);
-      border-color: transparent;
-      border-radius: 8px;
-      --el-button-bg-color: transparent;
-      --el-button-hover-bg-color: var(--el-fill-color);
-      --el-button-hover-text-color: var(--el-text-color-primary);
-      --el-button-hover-border-color: transparent;
-
-      &[aria-pressed="true"] {
-        color: var(--el-text-color-primary);
-        border-color: var(--el-border-color);
-        background: var(--el-fill-color);
-      }
-
-      .ratioContent {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 6px;
-        font-size: 12px;
-      }
-    }
-  }
   @media (max-width: 380px) {
-    .ratioOptions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .modelOptions :deep(.el-row) { grid-template-columns: minmax(0, 1fr); }
   }
 }

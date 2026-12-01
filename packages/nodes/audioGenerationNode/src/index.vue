@@ -3,7 +3,7 @@
     v-bind="nodeProps"
     :topVisible="node.selected"
     :bottomVisible="node.selected"
-    :bottomWidth="actions?.mode === 'speed' ? 440 : 720"
+    :bottomWidth="720"
     topWidth="max-content"
     :downloadUrl="previewUrl"
     :downloadName="outputFile?.url.split(/[\\/]/).at(-1)"
@@ -12,8 +12,8 @@
     <template #topActions>
       <el-button :icon="IconTextRecognition" :loading="transcribing" :disabled="busy || !outputFile" text title="音频转文本" aria-label="音频转文本" @click.stop="transcribe">转文本</el-button>
       <el-button v-if="transcribing" :icon="IconPlayerStop" text title="取消转文本" aria-label="取消转文本" @click.stop="cancelTranscription">取消</el-button>
-      <el-button :icon="IconScissors" :disabled="busy || !previewUrl" text title="截取音频" aria-label="截取音频" @click.stop="actions?.open('clip')">截取</el-button>
-      <el-button :icon="IconGauge" :disabled="busy || !previewUrl" text title="音频变速" aria-label="音频变速" @click.stop="actions?.open('speed')">变速</el-button>
+      <el-button :icon="IconScissors" :disabled="busy || !previewUrl" text title="截取音频" aria-label="截取音频" @click.stop="actions?.open('audioClip', $event)">截取</el-button>
+      <el-button :icon="IconGauge" :disabled="busy || !previewUrl" text title="音频变速" aria-label="音频变速" @click.stop="actions?.open('audioSpeed', $event)">变速</el-button>
       <el-button :icon="IconTransfer" :loading="uploading" :disabled="busy" text title="替换音频" aria-label="替换音频" @click.stop="fileInput?.click()">替换音频</el-button>
       <input ref="fileInput" type="file" accept="audio/*" hidden aria-label="选择替换音频" :disabled="busy" @change="replaceOutput" />
     </template>
@@ -26,14 +26,13 @@
       <pre v-if="resultText" class="resultText nodrag nowheel" @pointerdown.stop @wheel.stop>{{ resultText }}</pre>
     </div>
     <template #bottom>
-      <div v-if="actions?.mode === 'speed'" ref="speedTarget" />
-      <el-card v-else class="promptCard" :class="{ hasPrompt: taskPresentation.prompt }" shadow="never" :bodyStyle="{ padding: '18px 20px 14px' }">
+      <el-card class="promptCard" :class="{ hasPrompt: taskPresentation.prompt }" shadow="never" :bodyStyle="{ padding: '18px 20px 14px' }">
         <referenceItem v-if="refList.length" v-model="refList" :inactiveIndices="inactiveReferenceIndices" @preview="setReferencePreview" @remove="removeReference" />
-        <el-button v-if="selectedModel && referenceLimit > 0" class="referenceButton" text size="small" :disabled="busy" @click="selectAssetReference().catch(error => showNodeError(error, '添加音频参考失败'))">添加参考素材</el-button>
+        <el-button v-if="selectedModel && (referenceLimit > 0 || imageReferenceLimit > 0)" class="referenceButton" text size="small" :disabled="busy" @click="selectAssetReference().catch(error => showNodeError(error, '添加参考素材失败'))">添加参考素材</el-button>
         <audioParameters v-model="data.other" :model="selectedModel" section="content" :disabled="busy" />
         <div v-if="taskPresentation.prompt" :class="{ musicStyle: compactMusicPrompt }" :role="compactMusicPrompt ? 'group' : undefined" :aria-label="compactMusicPrompt ? '风格' : undefined">
           <div v-if="compactMusicPrompt" class="musicStyleLabel">风格</div>
-          <promptInput v-model="data.promptModel" v-model:text="data.prompt" :references="activeReferenceMentions" :materials="activeMaterialMentions" :selectMaterial="selectMaterialReference" :selectAsset="referenceLimit > 0 ? selectAssetReference : undefined" :placeholder="taskPresentation.placeholder" :compact="compactMusicPrompt" :expandable="!compactMusicPrompt" />
+          <promptInput v-model="data.promptModel" v-model:text="data.prompt" :references="activeReferenceMentions" :materials="activeMaterialMentions" :selectMaterial="selectMaterialReference" :selectAsset="referenceLimit > 0 || imageReferenceLimit > 0 ? selectAssetReference : undefined" :placeholder="taskPresentation.placeholder" :compact="compactMusicPrompt" :expandable="!compactMusicPrompt" />
         </div>
         <audioParameters v-if="selectedModel?.modelId === 'music'" v-model="data.other" :model="selectedModel" section="lyrics" :disabled="busy" />
         <audioParameters v-model="data.other" :model="selectedModel" section="controls" :disabled="busy" />
@@ -74,7 +73,7 @@
       </el-card>
     </template>
   </nodeSkeleton>
-  <audioActions ref="actions" v-model:pcmOptions="pcmOptions" :file="outputFile" :src="previewUrl" :target="speedTarget" :disabled="generating || deleting || uploading || transcribing" @pause="player?.pause()" />
+  <audioActions ref="actions" v-model:pcmOptions="pcmOptions" :file="outputFile" :src="previewUrl" :disabled="generating || deleting || uploading || transcribing" @pause="player?.pause()" />
 </template>
 
 <script setup lang="ts">
@@ -134,7 +133,6 @@ const deleting = ref(false);
 const fileInput = ref<HTMLInputElement>();
 const player = ref<InstanceType<typeof audioPlayer>>();
 const actions = ref<InstanceType<typeof audioActions>>();
-const speedTarget = ref<HTMLElement>();
 const outputFile = computed(() => outputs.value.audio?.dataType === "AUDIO" ? outputs.value.audio.value : undefined);
 const resultText = computed(() => outputs.value.text?.dataType === "STRING" ? outputs.value.text.value : "");
 const pcmOptions = ref<Partial<PcmOptions>>({});
@@ -169,10 +167,13 @@ watch(() => {
   if (JSON.stringify(handles.value) !== JSON.stringify(next)) handles.value = next;
 }, { immediate: true });
 const referenceLimit = computed(() => audioReferenceLimit(selectedModel.value, data.value.other));
+const imageReferenceLimit = computed(() => selectedModel.value?.maxReferenceImages ?? (selectedModel.value?.audioOptions ? 0 : 1));
 const inactiveReferenceIndices = computed(() => {
   let count = 0;
+  let imageCount = 0;
   return refList.value.flatMap((item, index) => {
     if (item.dataType === "STRING") return taskPresentation.value.prompt ? [] : [index];
+    if (item.dataType === "IMAGE" && selectedModel.value?.maxReferenceImages !== undefined) return imageCount++ >= imageReferenceLimit.value ? [index] : [];
     if (selectedModel.value?.audioOptions && item.dataType !== "AUDIO") return [index];
     return count++ >= referenceLimit.value ? [index] : [];
   });
@@ -182,7 +183,8 @@ const activeReferenceMentions = computed(() => referenceMentions.value.filter(it
   return index < 0 || !inactiveReferenceIndices.value.includes(index);
 }));
 const activeMaterialMentions = computed(() => materialMentions.value.filter(item => !selectedModel.value?.audioOptions?.nativeParameters
-  || item.dataType === "STRING" && taskPresentation.value.prompt || item.dataType === "AUDIO" && referenceLimit.value > 0));
+  || item.dataType === "STRING" && taskPresentation.value.prompt || item.dataType === "AUDIO" && referenceLimit.value > 0
+  || item.dataType === "IMAGE" && imageReferenceLimit.value > 0));
 function getGenerationPrompt(strict = false) {
   if (!taskPresentation.value.prompt) return "";
   const prompt = data.value.promptModel.length ? getPromptText(data.value.promptModel, referenceId => {
@@ -366,7 +368,7 @@ function getConfig() {
     languages: native ? [] : languageOptions,
     sampleRates: native ? [] : sampleRateOptions,
     formats: native ? [] : formatOptions,
-    inputLimits: { text: "unlimited", audio: referenceLimit.value, image: selectedModel.value?.audioOptions ? 0 : 1 },
+    inputLimits: { text: "unlimited", audio: referenceLimit.value, image: imageReferenceLimit.value },
   };
 }
 

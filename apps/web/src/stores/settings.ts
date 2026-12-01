@@ -4,6 +4,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { getNodeModelKey, invalidateNodeModels, readNodeModels, subscribeNodeModels } from "@toonflow/nodes-scaffold/nodeAi";
 import { canvasShortcutFields, defaultCanvasShortcuts, getShortcutBindings, isShortcutAllowed, normalizeShortcut, type CanvasShortcuts } from "@/lib/canvasShortcuts";
+import { resolveCanvasLayout } from "@/lib/canvasLayouts";
 import { normalizeNodeMenu, type StoredNodeMenuItem } from "@toonflow/server/nodeMenu";
 import { nodeToolPermissionsSchema } from "@toonflow/tool-canvas/runtime";
 import type { ReasoningEfforts, ThinkingLevel } from "@toonflow/server/modelReasoning";
@@ -83,6 +84,7 @@ export const generalSettings = computed(() => {
     nodeMenu: normalizeNodeMenu(general.nodeMenu),
     agentNotificationsEnabled: general.agentNotificationsEnabled !== false,
     assetFoldersExpanded: general.assetFoldersExpanded === true,
+    canvasLayoutMode: resolveCanvasLayout(general.canvasLayoutMode),
     canvasCompositingEnabled: general.canvasCompositingEnabled === true,
     canvasEdgeAnimationEnabled: general.canvasEdgeAnimationEnabled !== false,
     canvasEdgeColorMode: general.canvasEdgeColorMode === "none" || general.canvasEdgeColorMode === "custom" ? general.canvasEdgeColorMode : "theme",
@@ -101,6 +103,39 @@ export function updateGeneralSettings(patch: Omit<Partial<typeof generalSettings
   const current = settings.value.general;
   settings.value = { ...settings.value, general: { ...(current && typeof current === "object" && !Array.isArray(current) ? current : {}), ...patch } };
 }
+
+type MediaCostReminder = { remindersEnabled: boolean; reminderAmount: number };
+
+function isSettingsRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function getMediaCostReminder(providerId?: string): MediaCostReminder {
+  const reminders = settings.value.mediaCostReminders;
+  const saved = providerId !== undefined && isSettingsRecord(reminders) && Object.hasOwn(reminders, providerId) ? reminders[providerId] : undefined;
+  const preference = isSettingsRecord(saved) ? saved : {};
+  const amount = preference.reminderAmount;
+  return {
+    remindersEnabled: preference.remindersEnabled !== false,
+    reminderAmount: typeof amount === "number" && Number.isFinite(amount) && amount >= 0 ? amount : 30,
+  };
+}
+
+export async function saveMediaCostReminder(providerId: string, preference: MediaCostReminder) {
+  if (typeof providerId !== "string" || !providerId.trim()) throw new Error("供应商 ID 无效");
+  if (!preference || typeof preference.remindersEnabled !== "boolean" || !Number.isFinite(preference.reminderAmount) || preference.reminderAmount < 0) {
+    throw new Error("当前供应商配置格式无效");
+  }
+  const { remindersEnabled, reminderAmount } = preference;
+  await saveSettings(current => {
+    const reminders = current.mediaCostReminders;
+    if (reminders !== undefined && !isSettingsRecord(reminders)) throw new Error("媒体供应商配置格式无效");
+    const saved = reminders && Object.hasOwn(reminders, providerId) ? reminders[providerId] : undefined;
+    if (isSettingsRecord(saved) && saved.remindersEnabled === remindersEnabled && saved.reminderAmount === reminderAmount) return;
+    return { mediaCostReminders: { ...reminders, [providerId]: { remindersEnabled, reminderAmount } } };
+  });
+}
+
 
 export type CustomProviderModel = { id: string; label: string; contextWindow?: number; maxOutputTokens?: number; reasoningEfforts?: ReasoningEfforts };
 export type CustomProvider = { id: string; label: string; icon?: string; version?: string; apiUrl: string; apiKey: string; headers?: Record<string, string>; protocol: string; models: CustomProviderModel[] };
@@ -195,12 +230,13 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
     const patch = update?.(settings.value);
     if (update && !patch) return false;
     const requestedSettings = { ...settings.value, ...patch };
+    if (!patch || !Object.hasOwn(patch, "mediaKeyGroups")) delete requestedSettings.mediaKeyGroups;
     const requestedMultiTenantVersion = multiTenantVersion;
     const providerFields = ["customProviders", "mediaProviderConfigs", "toonflowProvider"] as const;
     const requestedProviders = providerFields.map(field => JSON.stringify(requestedSettings[field]));
     const requestedNodeMenu = JSON.stringify(((patch?.general ?? settings.value.general) as { nodeMenu?: unknown } | undefined)?.nodeMenu);
-    const { data, headers } = await axios.put<{ code: number; data: { customProviders?: CustomProvider[]; mediaProviderConfigs?: Record<string, unknown>; toonflowProvider?: CustomProvider | null; nodeMenu?: StoredNodeMenuItem[] | null; aiModels?: ResolvedAiModel[]; multiTenantEnabled?: boolean } | null }>(
-      "/api/settings/save", { settings: requestedSettings, ...(settingsRevision === undefined ? {} : { expectedRevision: settingsRevision }) }, { signal, headers: { "x-toonflow-workspace": "1" } },
+    const { data, headers } = await axios.put<{ code: number; data: { mediaKeyRevision?: number; mediaKeyGroups?: unknown[]; customProviders?: CustomProvider[]; mediaProviderConfigs?: Record<string, unknown>; toonflowProvider?: CustomProvider | null; nodeMenu?: StoredNodeMenuItem[] | null; aiModels?: ResolvedAiModel[]; multiTenantEnabled?: boolean } | null }>(
+      "/api/settings/save", { settings: requestedSettings, ...(requestedSettings.mediaKeyGroups === undefined ? {} : { expectedKeyRevision: settings.value.mediaKeyRevision ?? 0 }), ...(settingsRevision === undefined ? {} : { expectedRevision: settingsRevision }) }, { signal, headers: { "x-toonflow-workspace": "1" } },
     );
     signal?.throwIfAborted();
     if (data.code !== 200) throw new Error("保存设置失败");
@@ -210,6 +246,10 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
     }
     const savedPatch = { ...patch };
     delete savedPatch.multiTenantEnabled;
+    if (Object.hasOwn(savedPatch, "mediaKeyGroups")) {
+      savedPatch.mediaKeyGroups = data.data?.mediaKeyGroups ?? [];
+      savedPatch.mediaKeyRevision = data.data?.mediaKeyRevision ?? 0;
+    }
     providerFields.forEach((field, index) => {
       const value = data.data?.[field];
       const current = JSON.stringify(settings.value[field]);
@@ -234,8 +274,8 @@ export function saveSettings(update?: (current: Record<string, unknown>) => Reco
       } finally { applyingSettings = false; }
     }
     const accountChanged = Object.hasOwn(savedPatch, "toonflowProvider") || Object.hasOwn(savedPatch, "toonflowAccount");
-    if (accountChanged || Object.hasOwn(savedPatch, "customProviders")) invalidateNodeModels("language");
-    if (accountChanged) invalidateNodeModels("media");
+    if (accountChanged || Object.hasOwn(savedPatch, "customProviders") || Object.hasOwn(savedPatch, "mediaKeyGroups")) invalidateNodeModels("language");
+    if (accountChanged || Object.hasOwn(savedPatch, "mediaKeyGroups")) invalidateNodeModels("media");
     if (accountChanged || Object.hasOwn(savedPatch, "mediaProviderConfigs")) {
       window.dispatchEvent(new Event("toonflow:provider-config-changed"));
     }

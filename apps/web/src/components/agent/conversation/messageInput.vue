@@ -26,7 +26,7 @@
       @keydown.down.prevent="setSenderHeight((sender?.chatElement.rollBox.clientHeight ?? senderMinHeight) - 16)" />
     <attachmentList v-if="draftAttachments.length" class="draftAttachments" :attachments="draftAttachments" :directory="directory" removable restorable :disabled="locked" @remove="draftAttachments.splice($event, 1)" @restore="restoreTextAttachment" />
     <div class="senderInput" @pointerdown.capture="armVoiceInput" @contextmenu="voiceActive && $event.preventDefault()" @dragstart="voiceActive && $event.preventDefault()">
-      <div ref="senderElement" class="senderEditor" @keydown.capture="handleSenderKeydown"></div>
+      <div ref="senderElement" class="senderEditor" @input="updateCommandQuery" @compositionend="updateCommandQuery" @keydown.capture="handleSenderKeydown"></div>
       <div v-if="voiceActive" class="voiceOverlay" role="status" aria-live="polite">
         <div class="voiceFeedback">
           <span class="voiceWave" aria-hidden="true"><span v-for="(level, index) in voiceBars" :key="index" :style="{ height: `${3 + level * 21}px` }" /></span>
@@ -35,10 +35,19 @@
         <div v-if="voiceText" class="voiceTranscript">{{ voiceText }}</div>
       </div>
     </div>
-    <teleport v-for="target in draftMentionTargets" :key="target.key" :to="target.element"><mentionThumbnail v-bind="mentionThumbnailProps(target.mention)" :directory="directory"><icon-photo :size="14" /></mentionThumbnail></teleport>
+    <teleport v-for="target in draftMentionTargets" :key="target.key" :to="target.element">
+      <mentionThumbnail v-bind="mentionThumbnailProps(target.mention)" :directory="directory">
+        <icon-music v-if="target.mention.dataType === 'AUDIO'" :size="16" />
+        <icon-video v-else-if="target.mention.dataType === 'VIDEO'" :size="16" />
+        <icon-photo v-else :size="16" />
+      </mentionThumbnail>
+      <button class="removeMention" type="button" :disabled="locked" :aria-label="t`移除 ${mentionName(target.mention)}`" :title="translate('移除引用')" @pointerdown.stop @mousedown.stop.prevent @keydown.stop @click.stop="removeDraftMention(target.mention.id)">
+        <icon-x :size="10" />
+      </button>
+    </teleport>
     <mentionContent ref="draftMentionPreview" :mentions="draftMentions" :directory="directory" removable @remove="removeDraftMention" />
-    <div class="senderActions">
-      <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" iconOnly :active="active" :disabled="disabled || running || submitting || voiceActive" />
+    <div class="senderTools">
+      <el-button v-if="commandsEnabled && planActive" class="planButton" text size="small" :disabled="locked || !!editingId" aria-label="退出计划模式" title="退出计划模式（/plan off）" @click="emit('exitPlan')">计划<icon-x :size="12" aria-hidden="true" /></el-button>
       <input ref="attachmentInput" type="file" :accept="attachmentAccept" multiple hidden :disabled="locked || running" @change="selectAttachments" />
       <el-dropdown trigger="click" placement="top-start" :showArrow="false" :disabled="locked || running" popperClass="agentAttachmentMenu" @command="chooseAttachmentSource">
         <el-button text circle :disabled="locked || running" aria-label="添加附件" :title="running ? '生成期间仅支持发送文字' : '添加附件'" @mousedown.prevent><icon-plus :size="16" /></el-button>
@@ -51,7 +60,6 @@
         </template>
       </el-dropdown>
       <mentionMenu ref="mentionMenuRef" :directory="directory" :active="active" :disabled="locked || running || !directory" :query="mentionQuery" :editor="senderElement" :currentCanvasId="createCanvasContext?.()?.id" @open="captureMentionPosition" @select="insertMentions" @dismiss="mentionQuery = undefined" />
-      <skillMenu ref="skillMenuRef" :directory="directory" :active="active" :disabled="locked || running || !directory" :query="skillQuery" :editor="senderElement" @select="selectSkill" @dismiss="skillQuery = undefined" />
       <el-dropdown trigger="click" placement="top-end" :showArrow="false" :disabled="locked || running" popperClass="agentGenerationMenu" @command="generationMode = $event">
         <el-button class="generationModeButton" text round :disabled="locked || running" :aria-label="translate('生成确认方式') + ' · ' + generationModes[generationMode].label">
           <component :is="generationModes[generationMode].icon" :size="15" aria-hidden="true" />
@@ -71,10 +79,15 @@
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      <skillMenu ref="skillMenuRef" :directory="directory" :active="active" :disabled="locked || !directory || (running && (!commandsEnabled || !!editingId || multiTenantEnabled))" :commandsEnabled="commandsEnabled && !editingId" :running="running" :query="skillQuery" :editor="senderElement" @select="insertCommand" @dismiss="skillQuery = undefined" />
       <el-button class="voiceButton" :class="{ voiceActive }" text circle :disabled="!voiceSupported || (!voiceActive && locked)" :aria-label="voiceButtonLabel" :aria-pressed="voiceActive" :title="voiceButtonLabel" @click="voiceActive ? cancelVoiceInput() : startVoiceInput()"><icon-microphone :size="18" /></el-button>
+    </div>
+    <div class="senderActions">
+      <modelPopover v-model="selectedModel" v-model:reasoningEffort="reasoningEffort" directSelect :active="active" :disabled="disabled || running || submitting || voiceActive" />
+      <generationPreferences ref="preferences" :disabled="locked || running" />
       <contextUsagePopover v-model:visible="contextMenuVisible" :usage="contextUsage" :stats="stats" :contextWindow="contextWindow" :disabled="voiceActive" />
       <el-button v-if="running" class="stopButton" text circle :disabled="stopping" aria-label="停止生成" title="停止生成" @click="emit('stop')"><icon-player-stop-filled :size="14" /></el-button>
-      <el-button class="sendButton" type="primary" circle :disabled="locked || (running && !!editingId)" :aria-label="sendLabel" :title="sendTitle" @click="submitDraft()"><icon-arrow-up :size="16" /></el-button>
+      <el-button class="sendButton" type="primary" circle :disabled="locked || pendingPastes > 0 || (running && !!editingId)" :aria-label="sendLabel" :title="sendTitle" @click="submitDraft()"><icon-arrow-up :size="16" /></el-button>
     </div>
   </div>
 </template>
@@ -82,13 +95,16 @@
 <script setup lang="ts">
 import { locale, t, translate } from "@toonflow/i18n/vue";
 import { computed, inject, ref, shallowRef, watch } from "vue";
-import { IconArrowUp, IconCheck, IconChevronDown, IconFolder, IconInfinity, IconMessageCircle, IconMicrophone, IconPaperclip, IconPhoto, IconPlayerStopFilled, IconPlus, IconSelect } from "@tabler/icons-vue";
+import { IconArrowUp, IconCheck, IconChevronDown, IconFolder, IconInfinity, IconMessageCircle, IconMicrophone, IconMusic, IconPaperclip, IconPhoto, IconPlayerStopFilled, IconPlus, IconSelect, IconVideo, IconX } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
+import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import { getReadableFileMimeType, readableFileAccept } from "@toonflow/server/documentFormats";
 import type { AgentContext, AgentGenerationMode, AgentMention, AgentStats } from "@toonflow/server/agent/types";
 import type { CanvasContext } from "@toonflow/tool-canvas/runtime";
 import modelPopover from "@/components/modelPopover.vue";
+import { getClipboardFiles } from "@/lib/clipboard";
 import skillMenu from "../skillMenu.vue";
+import { multiTenantEnabled } from "@/stores/settings";
 import mentionMenu from "../mentionMenu.vue";
 import mentionContent from "../mentionContent.vue";
 import mentionThumbnail from "../mentionThumbnail.vue";
@@ -97,12 +113,13 @@ import attachmentList from "../attachmentList.vue";
 import { createPastedTextFile, readTextAttachment } from "../textAttachments";
 import type { AgentAttachment, AgentMessage } from "../types";
 import contextUsagePopover from "./contextUsage.vue";
+import generationPreferences from "./generationPreferences.vue";
 import useVoiceInput from "./useVoiceInput";
 import xSender, { type AnyTagProps } from "x-sender";
 import "x-sender/lib/XSender.css";
 
-const props = defineProps<{ active: boolean; disabled: boolean; busy: boolean; remoteRunning: boolean; stopping: boolean; submitting: boolean; deletingId?: string; directory?: string; contextUsage?: AgentContext; stats?: AgentStats; contextWindow: number }>();
-const emit = defineEmits<{ submit: [mode?: "steer" | "followUp"]; stop: [] }>();
+const props = withDefaults(defineProps<{ active: boolean; disabled: boolean; busy: boolean; remoteRunning: boolean; stopping: boolean; submitting: boolean; deletingId?: string; directory?: string; contextUsage?: AgentContext; stats?: AgentStats; contextWindow: number; planActive?: boolean; commandsEnabled?: boolean }>(), { commandsEnabled: true });
+const emit = defineEmits<{ submit: [mode?: "steer" | "followUp"]; stop: []; exitPlan: []; compact: [tokenToClear?: string]; automations: [timer: boolean, tokenToClear?: string, prompt?: string] }>();
 const selectedModel = defineModel<string>("selectedModel", { required: true });
 const reasoningEffort = defineModel<string>("reasoningEffort", { required: true });
 const generationMode = defineModel<AgentGenerationMode>("generationMode", { required: true });
@@ -115,6 +132,7 @@ const recording = defineModel<boolean>("voiceActive", { default: false });
 const restoringAttachment = defineModel<boolean>("restoringAttachment", { default: false });
 const createCanvasContext = inject<(() => CanvasContext | undefined) | undefined>("canvas", undefined);
 const draftAttachments = ref<AgentAttachment[]>([]);
+const pendingPastes = ref(0);
 const attachmentInput = ref<HTMLInputElement>();
 const draggingAttachments = ref(false);
 let attachmentDragDepth = 0;
@@ -127,20 +145,27 @@ let sender: xSender | undefined;
 const senderElement = ref<HTMLElement>();
 const skillMenuRef = ref<InstanceType<typeof skillMenu>>();
 const skillQuery = ref<string>();
+const commandPrefix = /^[^\S\r\n]*[/／、]([^\s/／、]*)$/u;
+let lastCommandQuery: string | undefined;
 const mentionMenuRef = ref<InstanceType<typeof mentionMenu>>();
 const mentionQuery = ref<string>();
 let mentionPosition: { node: ReturnType<xSender["getCurrentNode"]>; remove: number } | undefined;
 let insertingMentions = false;
-const senderMinHeight = 96;
+const senderMinHeight = 120;
 const senderHeight = ref(senderMinHeight);
 const senderMaxHeight = ref(Math.max(senderMinHeight, window.innerHeight / 2));
 let senderResize: { pointerId: number; y: number; height: number } | undefined;
 const contextMenuVisible = ref(false);
+const preferences = ref<InstanceType<typeof generationPreferences>>();
 const running = computed(() => props.busy || props.remoteRunning);
 const locked = computed(() => props.disabled || props.submitting || props.stopping || props.deletingId !== undefined || restoringAttachment.value || voiceActive.value);
 const sendLabel = computed(() => running.value ? "排队发送" : editingId.value ? "重发消息" : "发送消息");
 const sendTitle = computed(() => running.value ? "排队发送，本轮完成后处理（Enter）；Ctrl/Cmd + Enter 引导当前任务" : `${sendLabel.value}（Enter）`);
-const placeholder = computed(() => running.value ? translate("输入文字，Enter 排队，Ctrl/Cmd + Enter 引导…") : voiceSupported ? translate("输入消息，长按语音输入，@ 提及节点输出或全局素材…") : translate("输入消息，@ 提及节点输出或全局素材…"));
+const placeholder = computed(() => {
+  if (running.value) return translate("输入文字，Enter 排队，Ctrl/Cmd + Enter 引导…");
+  if (props.commandsEnabled && props.planActive) return translate("描述任务以生成计划…");
+  return voiceSupported ? translate("输入消息，长按语音输入，@ 提及节点输出或全局素材…") : translate("输入消息，@ 提及节点输出或全局素材…");
+});
 const { voiceSupported, voiceState, voiceText, voiceActive, voiceButtonLabel, voiceLevel, armVoiceInput, startVoiceInput, clearVoicePress, cancelVoiceInput } = useVoiceInput({
   getSender: () => sender,
   active: () => props.active,
@@ -180,7 +205,14 @@ watch(running, value => {
 });
 
 function submitDraft(mode: "steer" | "followUp" = "followUp") {
-  if (locked.value || !props.active || (running.value && editingId.value)) return;
+  if (locked.value || pendingPastes.value || !props.active || (running.value && editingId.value)) return;
+  const draft = getDraftContent();
+  const automation = props.commandsEnabled && !editingId.value && draft.trim().match(/^\/(automations|timer)(?:\s+([\s\S]+))?$/);
+  if (automation) {
+    if (multiTenantEnabled.value) return ElMessage.warning("多租户模式下暂不支持后台自动化任务");
+    if (sender?.getTagData().mention.length) return ElMessage.warning("此命令仅支持文字");
+    return emit("automations", automation[1] === "timer", draft, automation[2]);
+  }
   if (running.value && (draftAttachments.value.length || sender?.getTagData().mention.length)) {
     ElMessage.warning("生成期间仅支持发送文字，请先移除附件和提及；当前草稿已保留");
     return;
@@ -191,10 +223,24 @@ function submitDraft(mode: "steer" | "followUp" = "followUp") {
 
 function getDraftContent() {
   // XSender 的文本模型延后一帧更新；发送时读取 DOM，避免漏掉刚输入的字符。
-  return sender?.getModel().map((line, lineIndex) => line.map((tag, tagIndex) => {
-    if (tag.type === "Mention") return `{{mention:${tag.id}}}`;
-    return sender?.chatEditor.NODES[lineIndex]?.children[tagIndex]?.$el.textContent ?? "";
-  }).join("")).join("\n").replace(/[\ufeff\u200b]/g, "") ?? "";
+  const editor = sender?.chatElement.richText;
+  if (!sender || !editor) return "";
+  const lines = sender.chatEditor.NODES;
+  const plainLine = lines.length <= 1 && editor.childElementCount <= 1 && !lines[0]?.children.some(tag => tag.type !== "Write");
+  const draft = plainLine
+    ? editor.textContent ?? ""
+    : lines.map(line => line.children.map(tag => tag.type === "Mention" ? `{{mention:${tag.id}}}` : tag.$el.textContent ?? "").join("")).join("\n");
+  // 中文输入法可将斜杠提交为全角斜杠或顿号。仅在识别到命令名时转换，保留普通消息中的标点。
+  return draft.replace(/[\ufeff\u200b]/g, "").replace(/^([^\S\r\n]*)[／、](?=(?:plan|goal|compact|automations|timer)(?:\s|$)|skill:)/u, "$1/");
+}
+
+function updateCommandQuery(event?: Event) {
+  if (!sender || sender.chatEditor.isComposition) return;
+  const query = sender.chatElement.richText.childElementCount <= 1 ? commandPrefix.exec(getDraftContent())?.[1] : undefined;
+  // 粘贴与撤销走 XSender 的 change，键入走原生 input；延后的同一变更不能重新打开已关闭的菜单。
+  if (!event && query === lastCommandQuery) return;
+  lastCommandQuery = query;
+  skillQuery.value = query;
 }
 
 function chooseAttachmentSource(source: "canvas" | "assets" | "upload") {
@@ -219,6 +265,7 @@ function updateMentionQuery() {
 
 function handleSenderKeydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229 || sender?.chatEditor.isComposition) return;
+  if (event.target instanceof HTMLElement && event.target.closest(".removeMention")) return;
   const id = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[data-agent-mention]")?.dataset.agentMention : undefined;
   if (id && ["Enter", " "].includes(event.key)) {
     event.preventDefault();
@@ -227,7 +274,10 @@ function handleSenderKeydown(event: KeyboardEvent) {
     return;
   }
   if (mentionMenuRef.value?.handleKeydown(event)) return;
-  skillMenuRef.value?.handleKeydown(event);
+  // XSender 的 change 晚于 DOM 一帧；用户已输入完整命令或参数时，应直接按草稿发送。
+  const draftText = event.key === "Enter" && skillQuery.value !== undefined ? getDraftContent() : undefined;
+  if (draftText !== undefined && commandPrefix.exec(draftText)?.[1] !== skillQuery.value) skillQuery.value = undefined;
+  else skillMenuRef.value?.handleKeydown(event);
   if (event.defaultPrevented) return;
   if (running.value && event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
     event.preventDefault();
@@ -272,18 +322,29 @@ async function removeDraftMention(id: string) {
   if (!locked.value) await sender?.removeMention([id]);
 }
 
-async function selectSkill(name: string) {
+async function insertCommand(token: string) {
   const instance = sender;
-  if (!instance || locked.value || running.value) return;
+  if (!instance || locked.value || !props.active) return;
+  if (running.value && token !== "/automations" && token !== "/timer") return;
+  if (token === "/compact" || token === "/automations" || token === "/timer") {
+    const draft = getDraftContent();
+    const isCommand = draft.trim() === token || (skillQuery.value !== undefined && commandPrefix.exec(draft)?.[1] === skillQuery.value);
+    if (token === "/compact") emit("compact", isCommand ? draft : undefined);
+    else emit("automations", token === "/timer", isCommand ? draft : undefined);
+    return;
+  }
   const model = instance.getModel();
   const first = model[0]?.[0];
-  if (first?.type === "Write") first.text = `/skill:${name} ${first.text.replace(skillQuery.value !== undefined ? /^\/\S*/ : /^\s*\/skill:\S+(?:\s+|$)/, "")}`;
+  const prefix = skillQuery.value !== undefined ? /^[^\S\r\n]*[/／、]\S*/u : /^\s*[/／、](?:skill:\S+|plan|goal|compact|automations|timer)(?:\s+|$)/u;
+  if (first?.type === "Write") first.text = `${token} ${first.text.replace(prefix, "")}`;
   if (!model.length) model.push([]);
-  if (first?.type !== "Write") model[0]!.unshift({ type: "Write", text: `/skill:${name} ` });
+  if (first?.type !== "Write") model[0]!.unshift({ type: "Write", text: `${token} ` });
   skillQuery.value = undefined;
   mentionMenuRef.value?.closeMenu();
   await instance.reset({ clearHistory: false, chatNode: model });
-  if (sender === instance) instance.focus("last");
+  if (sender !== instance || !props.active) return;
+  instance.focus("last");
+  if (token === "/plan" && !editingId.value && !draftAttachments.value.length && getDraftContent().trim() === token) submitDraft();
 }
 
 async function fillPrompt(prompt: string, attachments?: AgentAttachment[]) {
@@ -385,23 +446,24 @@ async function restoreTextAttachment(index: number) {
   }
 }
 
-function pasteAttachments(event: ClipboardEvent) {
-  const files = Array.from(event.clipboardData?.files ?? []);
-  if (!files.length && !running.value) {
-    try {
-      const file = createPastedTextFile(event.clipboardData?.getData("text/plain") ?? "");
-      if (file) files.push(file);
-    } catch (error) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      ElMessage.warning(error instanceof Error ? error.message : "无法添加文本附件");
-      return;
-    }
+async function pasteAttachments(event: ClipboardEvent) {
+  const instance = sender;
+  const attachments = draftAttachments.value;
+  pendingPastes.value++;
+  try {
+    const pending = getClipboardFiles(event, running.value ? undefined : createPastedTextFile);
+    if (!pending) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const files = await pending;
+    if (files.length && sender === instance && draftAttachments.value === attachments) addAttachments(files);
+  } catch (error) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (sender === instance && props.active) ElMessage.warning(error instanceof Error ? error.message : "添加附件失败，请重试");
+  } finally {
+    pendingPastes.value--;
   }
-  if (!files.length) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  addAttachments(files);
 }
 
 function selectAttachments(event: Event) {
@@ -450,7 +512,7 @@ function addAttachments(files: File[]) {
   if (running.value) return ElMessage.warning("生成期间仅支持发送文字，请在本轮完成后添加附件");
   for (const file of files) {
     const readableMimeType = getReadableFileMimeType(file.name, file.type);
-    const mimeType = readableMimeType ?? file.type.split(";")[0]!.trim().toLowerCase();
+    const mimeType = readableMimeType ?? getMediaMimeType(file);
     if (!readableMimeType && !/^(image|video)\//.test(mimeType)) {
       ElMessage.warning("只支持图片、视频和受支持的文本或文档文件");
       continue;
@@ -484,7 +546,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
   if (!props.active || locked.value) instance.disable();
   instance.bus.on("agentConversation", xSender.EventSet.EVENT_COMMON_SEND, () => submitDraft());
   instance.bus.on("agentConversation", xSender.EventSet.EVENT_COMMON_CHANGE, () => {
-    skillQuery.value = /^\/([^\s/]*)$/.exec(instance.getText())?.[1];
+    updateCommandQuery();
     const targets: typeof draftMentionTargets.value = [];
     for (const line of instance.chatEditor.NODES) for (const tag of line.children) {
       if (tag.type !== "Mention") continue;
@@ -493,18 +555,17 @@ watch(senderElement, (element, _previous, onCleanup) => {
       tag.$el.setAttribute("tabindex", "0");
       tag.$el.setAttribute("aria-label", t`预览 ${tag.name}`);
       const mention = draftMentions.value.find(item => item.id === tag.id);
-      if (!mention || !mentionThumbnailProps(mention).thumbnail) continue;
+      if (!mention || !["IMAGE", "MASK", "VIDEO", "AUDIO"].includes(mention.dataType)) continue;
       const content = tag.$el.querySelector<HTMLElement>(".chat-tag-mention");
       if (!content) continue;
       let element = content.querySelector<HTMLElement>(".agentMentionThumbnail");
       if (!element) {
         element = document.createElement("span");
         element.className = "agentMentionThumbnail";
-        const label = document.createElement("span");
-        label.className = "agentMentionLabel";
-        label.textContent = mentionThumbnailProps(mention).thumbnail ? "" : content.textContent;
-        content.replaceChildren(element, label);
+        content.replaceChildren(element);
+        content.classList.add("mediaMention");
       }
+      content.title = mentionName(mention);
       targets.push({ key: draftMentionTargets.value.find(target => target.element === element)?.key ?? Symbol(), element, mention });
     }
     draftMentionTargets.value = targets;
@@ -556,7 +617,7 @@ watch(senderElement, (element, _previous, onCleanup) => {
 
 
 function getDraft() {
-  return { prompt: getDraftContent(), attachments: draftAttachments.value, mentions: draftMentions.value, mentionedIds: sender?.getTagData().mention.map(mention => mention.id) ?? [] };
+  return { prompt: getDraftContent(), attachments: draftAttachments.value, mentions: draftMentions.value, mentionedIds: sender?.getTagData().mention.map(mention => mention.id) ?? [], generationPreferences: preferences.value?.getPreferences() };
 }
 
 async function clearDraft() {
@@ -565,7 +626,13 @@ async function clearDraft() {
   await sender?.reset();
 }
 
-defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage, cancelEdit, restoreEditingDraft, insertMentions });
+async function clearCommandText(tokenToClear?: string) {
+  if (tokenToClear && sender && !sender.getTagData().mention.length && getDraftContent() === tokenToClear) {
+    await sender.reset({ clearHistory: false });
+  }
+}
+
+defineExpose({ getDraft, clearDraft, clearCommandText, fillPrompt, fillQueuedMessage, editMessage, cancelEdit, restoreEditingDraft, insertMentions });
 </script>
 
 <style lang="scss">
@@ -746,6 +813,27 @@ defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage,
       touch-action: none;
       user-select: none;
 
+      &::after {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 32px;
+        height: 2px;
+        border-radius: 2px;
+        background: var(--el-text-color-placeholder);
+        content: "";
+        opacity: 0;
+        transform: translate(-50%, -50%);
+        transition: opacity 120ms ease;
+        pointer-events: none;
+      }
+
+      &:hover::after,
+      &:active::after,
+      &:focus-visible::after {
+        opacity: 0.8;
+      }
+
       &:focus-visible {
         outline: 2px solid var(--el-color-primary);
         outline-offset: 2px;
@@ -799,19 +887,49 @@ defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage,
       overflow-wrap: anywhere;
       cursor: pointer;
 
-      .agentMentionThumbnail {
-        display: inline-flex;
-        flex-shrink: 0;
+      &.mediaMention {
+        padding: 0;
+        background: transparent;
+        overflow: visible;
 
-        .mentionThumbnail { width: 24px; height: 24px; border-radius: 3px; }
+        .agentMentionThumbnail {
+          position: relative;
+          display: inline-flex;
+          flex-shrink: 0;
+
+          .mentionThumbnail { width: 30px; height: 30px; border-radius: 6px; }
+          .removeMention {
+            position: absolute;
+            top: 0;
+            right: 0;
+            display: grid;
+            place-items: center;
+            width: 16px;
+            height: 16px;
+            padding: 0;
+            border: 1px solid var(--el-border-color);
+            border-radius: 50%;
+            background: var(--el-bg-color-overlay);
+            color: var(--el-text-color-primary);
+            cursor: pointer;
+            opacity: 0;
+            pointer-events: none;
+          }
+        }
+
+        &:hover .removeMention,
+        &:focus-within .removeMention {
+          opacity: 1;
+          pointer-events: auto;
+        }
+
+        .removeMention:disabled { display: none; }
       }
-      .agentMentionLabel { min-width: 0; }
     }
 
+    .senderTools,
     .senderActions {
       display: flex;
-      flex-wrap: wrap;
-      justify-content: flex-end;
       align-items: center;
       gap: 4px;
       padding: 2px 8px 6px;
@@ -820,10 +938,7 @@ defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage,
         margin-left: 0;
       }
 
-      .modelPopover {
-        flex-shrink: 0;
-        margin-right: auto;
-      }
+      .modelPopover + .el-button { margin-right: auto; }
 
       .generationModeButton {
         height: 28px;
@@ -843,6 +958,16 @@ defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage,
         > span {
           gap: 4px;
         }
+      }
+
+      .planButton {
+        flex: none;
+        height: 23px;
+        padding: 0 6px;
+        border-radius: var(--el-border-radius-small);
+        background: var(--el-color-warning-light-9);
+        color: var(--el-text-color-regular);
+        > span { gap: 3px; }
       }
 
       .contextButton {
@@ -886,6 +1011,11 @@ defineExpose({ getDraft, clearDraft, fillPrompt, fillQueuedMessage, editMessage,
         margin: 0;
         border: none;
       }
+    }
+
+    .senderTools {
+      flex-wrap: wrap;
+      padding-bottom: 2px;
     }
   }
 }

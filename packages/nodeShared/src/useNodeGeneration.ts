@@ -1,8 +1,8 @@
-import { computed, onScopeDispose, ref, watch, type Ref } from "vue";
+import { computed, inject, onScopeDispose, ref, watch, type Ref } from "vue";
 import { useNode, useVueFlow } from "@vue-flow/core";
 import { nodeTools, z } from "@toonflow/nodes-scaffold/nodeTools";
 import { useNodePersistence, type NodePersistenceContext } from "@toonflow/nodes-scaffold/nodeDocument";
-import type { NodeAudioRequest, NodeImageRequest, NodeMediaResult, NodeMediaTaskStatus, NodeVideoRequest, useNodeAi } from "@toonflow/nodes-scaffold/nodeAi";
+import type { NodeAudioRequest, NodeImageRequest, NodeMediaPrice, NodeMediaPriceRequest, NodeMediaResult, NodeMediaTaskStatus, NodeVideoRequest, useNodeAi } from "@toonflow/nodes-scaffold/nodeAi";
 import type { NodeOutputs } from "@toonflow/nodes-scaffold/values";
 import { showNodeError } from "./showNodeError";
 import { findNodeModel } from "@toonflow/nodes-scaffold/nodeAi";
@@ -26,6 +26,12 @@ export type NodeGenerationTask = {
   applied?: boolean;
 };
 
+export type ConfirmMediaCost = (
+  request: { providerId: string; providerLabel: string; mediaType: NodeGenerationTask["mediaType"] },
+  getQuote: (signal: AbortSignal) => Promise<NodeMediaPrice | null>,
+  signal: AbortSignal,
+) => Promise<boolean>;
+
 type GenerationOptions = {
   ai: ReturnType<typeof useNodeAi>;
   applyResults?: (results: NodeMediaResult[]) => void;
@@ -36,6 +42,7 @@ export function useNodeGeneration(outputs: Readonly<Ref<NodeOutputs>>, cancel: (
   const { id, node } = useNode();
   const { findNode } = useVueFlow();
   const getPersistence = useNodePersistence();
+  const confirmMediaCost = inject<ConfirmMediaCost | undefined>("confirmMediaCost", undefined);
   const savedData = computed(() => node.data as { mediaTask?: NodeGenerationTask });
   const ownedTask = computed(() => {
     const task = savedData.value.mediaTask;
@@ -147,8 +154,9 @@ export function useNodeGeneration(outputs: Readonly<Ref<NodeOutputs>>, cancel: (
     if (!options) throw new Error("节点未提供媒体生成能力");
     const waitingSignal = AbortSignal.any([lifetime.signal, signal]);
     waitingSignal.throwIfAborted();
+    const model = mediaType === "image" || confirmMediaCost
+      ? findNodeModel(await options.ai.getMediaModels(waitingSignal), input) : undefined;
     if (mediaType === "image") {
-      const model = findNodeModel(await options.ai.getMediaModels(waitingSignal), input);
       const count = input.images?.length ?? 0;
       if (model?.maxReferenceImages !== undefined && count > model.maxReferenceImages) {
         throw new Error(`${model.label} 最多支持 ${model.maxReferenceImages} 张参考图，当前 ${count} 张，请减少参考图后重试`);
@@ -161,6 +169,16 @@ export function useNodeGeneration(outputs: Readonly<Ref<NodeOutputs>>, cancel: (
     if (needsRecovery()) throw new Error("当前节点仍有未确认的生成任务，请先复查或明确放弃此任务后再生成");
     const context = getPersistence?.();
     if (!context || context.directory !== input.directory) throw new Error("画布尚未就绪，无法保存生成任务");
+    if (confirmMediaCost && model?.supportsPrice) {
+      const confirmed = await confirmMediaCost(
+        { providerId: input.providerId, providerLabel: model.providerLabel ?? input.providerId, mediaType },
+        quoteSignal => options.ai.getMediaPrice({ ...input, mediaType } as NodeMediaPriceRequest, quoteSignal, true),
+        waitingSignal,
+      );
+      if (!confirmed) throw new DOMException("生成已取消", "AbortError");
+      waitingSignal.throwIfAborted();
+      if (getPersistence?.()?.directory !== context.directory || findNode(id) !== node) throw new Error("节点或工作区已变化");
+    }
     let task: NodeGenerationTask = {
       taskId: crypto.randomUUID(), directory: context.directory, canvasPath: context.canvasPath, nodeId: id,
       mediaType, providerId: input.providerId, modelId: input.modelId, state: "submitting", startedAt,

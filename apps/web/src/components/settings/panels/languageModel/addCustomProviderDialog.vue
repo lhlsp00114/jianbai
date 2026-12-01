@@ -26,7 +26,8 @@
           :disabled="busy"
           :aria-pressed="addMode === 'builtin' && selectedProvider === item.id"
           @click="selectedProvider = item.id">
-          <modelIcon :model="item.id" :size="18" />
+          <img v-if="builtinProviderIcons[item.id]" :src="builtinProviderIcons[item.id]" width="18" height="18" alt="" class="vendorIcon" />
+          <modelIcon v-else :model="item.id" :size="18" />
           <span>{{ item.name }}</span>
         </button>
       </aside>
@@ -208,12 +209,12 @@ import {
   IconSearch,
 } from "@tabler/icons-vue";
 import { saveSettings, type CustomProvider, type CustomProviderModel } from "@/stores/settings";
-import { useBuiltinProviders, type BuiltinLanguageProvider } from "@/lib/builtinProviders";
+import { builtinProviderIcons, useBuiltinProviders, type BuiltinLanguageProvider } from "@/lib/builtinProviders";
 import { modelIcon } from "@toonflow/model-icons";
 import { thinkingLevels, type ThinkingLevel, type ReasoningEfforts } from "@toonflow/server/modelReasoning";
 import addProviderDialog from "./addProviderDialog.vue";
 
-const props = defineProps<{ provider?: CustomProvider }>();
+const props = defineProps<{ provider?: CustomProvider; initialMode?: "builtin" | "custom" }>();
 const visible = defineModel<boolean>({ default: false });
 const addMode = ref<"builtin" | "custom">("builtin");
 const { vendors, selectedProvider, activeProvider, listLoading, sourceLoading, listError, sourceError, listRefresh, sourceRefresh } = useBuiltinProviders<BuiltinLanguageProvider>(
@@ -291,7 +292,7 @@ const rules: FormRules = {
 
 watch(visible, (value) => {
   if (value) {
-    addMode.value = props.provider ? "custom" : "builtin";
+    addMode.value = props.provider ? "custom" : props.initialMode ?? "builtin";
     resetForm();
     if (props.provider) {
       const { models: providerModels, id, label, apiUrl, protocol, apiKey, headers } = props.provider;

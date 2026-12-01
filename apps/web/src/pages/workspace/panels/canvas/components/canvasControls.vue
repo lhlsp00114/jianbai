@@ -16,6 +16,7 @@
             <component :is="selectedTool === 'move' ? IconPointer : IconHandStop" :size="18" aria-hidden="true" />
           </el-button>
         </el-tooltip>
+        <span class="toolbarDivider" role="separator" />
         <el-tooltip :showArrow="false" :content="['撤销', workspaceActions?.shortcutLabel('undo')].filter(Boolean).join(' · ')" placement="top" :hideAfter="0" :enterable="false" :triggerKeys="[]">
           <el-button class="toolButton" text data-canvas-history :disabled="workspaceActions?.undoDisabled() ?? true" aria-label="撤销" @mousedown.prevent @click="workspaceActions?.undo()">
             <icon-arrow-back-up :size="18" aria-hidden="true" />
@@ -52,6 +53,7 @@
             <icon-arrow-guide :size="18" />
           </el-button>
         </el-tooltip>
+        <span class="toolbarDivider" role="separator" />
         <el-tooltip :showArrow="false"
           content="缩放菜单（滚轮调整缩放）"
           placement="top"
@@ -63,7 +65,7 @@
             <el-popover v-model:visible="zoomMenuVisible" trigger="click" placement="top-start" :width="216">
               <template #reference>
                 <el-button
-                  class="toolButton"
+                  class="toolButton zoomButton"
                   text
                   aria-label="缩放菜单"
                   @wheel.stop.prevent="$event.deltaY && applyZoom(Math.min(800, Math.max(20, zoomPercent - Math.sign($event.deltaY))))">
@@ -100,7 +102,6 @@
               </template>
               <div class="helpMenu">
                 <el-button class="helpAction" text :icon="IconKeyboard" @click="workspaceActions?.showShortcuts">快捷键</el-button>
-                <el-button class="helpAction" text :icon="appearanceDark ? IconMoon : IconSun" @click="toggleAppearance">{{ appearanceDark ? '切换为浅色模式' : '切换为深色模式' }}</el-button>
                 <el-button class="helpAction" text :icon="IconBook" disabled>使用教程</el-button>
                 <el-button class="helpAction" text :icon="IconBug" disabled>汇报 BUG</el-button>
                 <el-button class="helpAction" text :icon="IconBrandWechat" disabled>加入交流群</el-button>
@@ -118,20 +119,21 @@
 import { computed, inject, onBeforeUnmount, ref, watch, type Ref } from "vue";
 import { Panel, useVueFlow, type XYPosition } from "@vue-flow/core";
 import { MiniMap } from "@vue-flow/minimap";
-import { IconArrowBackUp, IconArrowForwardUp, IconBook, IconBug, IconBrandWechat, IconBriefcase, IconHandStop, IconHelp, IconKeyboard, IconMoon, IconPointer, IconSun } from "@tabler/icons-vue";
+import { IconArrowBackUp, IconArrowForwardUp, IconBook, IconBug, IconBrandWechat, IconBriefcase, IconHandStop, IconHelp, IconKeyboard, IconPointer } from "@tabler/icons-vue";
 import { ElMessage } from "element-plus";
-import { appearanceDark } from "@/lib/appearance";
-import { updateUiSettings } from "@/stores/settings";
 import { arrangeCanvas } from "../arrangeCanvas";
 
 const props = defineProps<{
+  active: boolean;
+  ready: boolean;
   canvasId: string;
   directory: string | undefined;
   batchHistory: (action: () => Promise<void>) => Promise<void>;
 }>();
+const emit = defineEmits<{ search: [] }>();
 const snapEnabled = defineModel<boolean>("snapEnabled", { required: true });
 const showEdges = defineModel<boolean>("showEdges", { required: true });
-const selectedTool = defineModel<"move" | "hand">("selectedTool", { required: true });
+const selectedTool = defineModel<"move" | "hand" | "select">("selectedTool", { required: true });
 const workspaceActions = inject<{
   undoDisabled: () => boolean;
   redoDisabled: () => boolean;
@@ -142,9 +144,6 @@ const workspaceActions = inject<{
   shortcutLabel: (id: "undo" | "redo") => string;
 }>("workspaceBottomActions");
 const helpVisible = workspaceActions?.helpVisible ?? ref(false);
-function toggleAppearance() {
-  updateUiSettings({ theme: appearanceDark.value ? "light" : "dark" });
-}
 const showMap = ref(false);
 const zoomMenuVisible = ref(false);
 const flow = useVueFlow();
@@ -223,17 +222,49 @@ async function undoArrange() {
 <style lang="scss" scoped>
 .canvasMiniMap.vue-flow__minimap { bottom: 46px; }
 
-@container canvasWorkspace (max-width: 1040px) {
-  .canvasControlsPanel.vue-flow__panel { bottom: 46px; }
-  .canvasMiniMap.vue-flow__minimap { bottom: 92px; }
+// 触屏放大控制按钮，地图与窄屏避让距离按 42px 的卡片高度同步；须写在窄屏规则之前，避免覆盖窄屏位置。
+@media (any-pointer: coarse) {
+  .canvasMiniMap.vue-flow__minimap { bottom: 54px; }
+}
+
+[data-canvas-layout="default"] {
+  @container canvasWorkspace (max-width: 1040px) {
+    .canvasControlsPanel.vue-flow__panel { bottom: 46px; }
+    .canvasMiniMap.vue-flow__minimap { bottom: 92px; }
+
+    @media (any-pointer: coarse) {
+      .canvasControlsPanel.vue-flow__panel { bottom: 54px; }
+      .canvasMiniMap.vue-flow__minimap { bottom: 108px; }
+    }
+  }
+}
+
+.canvasControlsPanel.vue-flow__panel.center { margin-inline: 0; }
+
+.sideToolbar {
+  .canvasControlsPanel {
+    max-width: calc(100% - 30px);
+    .canvasControlsCard { overflow-x: auto; scrollbar-width: none; }
+  }
+
+  // 矮屏的小地图与左侧工具栏处于同一高度，向内错开一个按钮的宽度。
+  @media (max-height: 640px) {
+    .canvasMiniMap.vue-flow__minimap { left: 54px; }
+  }
+}
+
+@container canvasWorkspace (min-width: 769px) {
+  .canvasMiniMap.vue-flow__minimap.besideControls { bottom: 0; }
 }
 
 .canvasControlsCard {
-  height: 34px;
-  box-sizing: border-box;
   border: 0;
-  background: var(--el-bg-color-overlay);
-  box-shadow: 0 6px 20px #0004;
+  border-radius: 9px;
+  background: var(--workspaceChromeSurface);
+}
+
+@media (any-pointer: coarse) {
+  .canvasControlsCard { height: 42px; }
 }
 
 .canvasControls {
@@ -246,20 +277,28 @@ async function undoArrange() {
   }
 
   .toolButton {
-    width: 28px;
-    height: 28px;
+    width: 27px;
+    height: 30px;
     flex-shrink: 0;
     margin-left: 0;
     padding: 0;
+    border-radius: 6px;
+    color: var(--el-text-color-secondary);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+
+    &:not(.is-disabled):hover, &:focus-visible { color: var(--el-text-color-primary); }
+    &.active, &.is-text[aria-pressed="true"] { background: var(--el-fill-color-light); color: var(--el-text-color-primary); }
+    &.is-disabled { color: var(--el-text-color-disabled); }
   }
+
+  .zoomButton { width: auto; min-width: 42px; padding-inline: 4px; color: var(--el-text-color-primary); font-weight: 600; }
 
   .toolbarDivider {
     width: 1px;
-    height: 16px;
-    margin: 0 3px;
-    background: var(--el-border-color-lighter);
+    height: 12px;
+    margin: 0 1px;
+    background: var(--workspaceChromeDivider);
   }
 }
 

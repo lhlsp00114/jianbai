@@ -10,6 +10,7 @@ import { z } from "zod";
 import { error, errorFromCause, success } from "@/lib/responseFormat";
 import conf from "@/utils/conf";
 import { generateMedia, isMediaNotSubmitted, type MediaGenerationCheckpoint } from "@/utils/media/generation";
+import { preferredProviderId } from "@/utils/media/keyGroups";
 import { lockWorkspaceFiles, resolveWorkspacePath } from "@/utils/workspace/files";
 import { modelGateway } from "@/utils/multiTenant/gateway";
 import { readPriceReference } from "@/utils/media/priceReference";
@@ -39,6 +40,7 @@ const requestSchemas = { image: imageGenerationSchema, video: videoGenerationSch
 const recordSchema = z.strictObject({
   version: z.literal(1), taskId: z.uuid(), cwd: z.string().min(1).max(4096),
   mediaType: mediaTypeSchema.optional(),
+  keyGroupId: z.string().regex(/^mediaKey[a-f0-9]{32}$/).optional(),
   request: z.union([imageGenerationSchema, videoGenerationSchema, audioGenerationSchema]).optional(),
   nodeId: z.string().min(1).max(512).optional(), canvasPath: relativePathSchema.optional(),
   ownerUserId: z.uuid().optional(), modelRouteCipher: z.string().min(1).max(8 * 1024 * 1024).optional(),
@@ -372,7 +374,8 @@ async function prepareCharge(task: MediaTask, recoverExisting = false) {
 async function execute(task: MediaTask, resume: boolean) {
   const { record } = task;
   try {
-    const files = await generateMedia(record.cwd, record.mediaType!, record.request!, task.controller!.signal, {
+    const request = record.keyGroupId ? { ...record.request!, providerId: record.keyGroupId } : record.request!;
+    const files = await generateMedia(record.cwd, record.mediaType!, request, task.controller!.signal, {
       taskId: record.taskId, resume, checkpoint: record.checkpoint, modelRouteCipher: record.modelRouteCipher,
       save: patch => locked(task.key, async () => {
         if (record.state !== "running") throw new Error("生成已停止");
@@ -486,8 +489,10 @@ export async function start(cwd: string, taskId: string, mediaType: "image" | "v
       ? await modelGateway.capture(mediaType, parsed.providerId, parsed.modelId, parsed) : undefined;
     if (owner?.role === "user" && !modelRouteCipher) invalid("多租户模型路由尚未开启", 403);
     const now = Date.now();
+    const providerId = modelRouteCipher ? parsed.providerId : preferredProviderId(parsed.providerId, parsed.modelId, mediaType);
     const task: MediaTask = { key, blobs: [], active: false, record: {
       version: 1, taskId, cwd, mediaType, request: parsed, ...attachment,
+      keyGroupId: providerId !== parsed.providerId ? providerId : undefined,
       ownerUserId: owner?.role === "user" ? owner.id : undefined, modelRouteCipher,
       state: "running", createdAt: now, updatedAt: now, checkpoint: {},
     } };
@@ -512,12 +517,27 @@ export async function start(cwd: string, taskId: string, mediaType: "image" | "v
   });
 }
 
-export async function promptForOutput(cwd: string, taskId: string, path: string, owner?: AuthIdentity | null) {
+export async function generationForOutput(cwd: string, taskId: string, path: string, owner?: AuthIdentity | null) {
   requireOwner(owner);
   cwd = await realpath(cwd);
   const task = await load(cwd, taskId, taskPath(cwd, taskId), owner);
   // ACT: 仅返回与当前输出相符的生成记录，避免替换图片或新任务把旧提示词附给其他素材。
-  return task?.record.result?.data?.some(file => file.path === path) ? task.record.request?.prompt ?? "" : "";
+  const request = task?.record.request;
+  if (!request || !task.record.result?.data?.some(file => file.path.replaceAll("\\", "/") === path.replaceAll("\\", "/"))) return;
+  return {
+    prompt: request.prompt,
+    model: request.modelId,
+    generatedAt: task.record.updatedAt,
+    references: [
+      ...("images" in request ? request.images ?? [] : []),
+      ...("firstFrame" in request && request.firstFrame ? [request.firstFrame] : []),
+      ...("lastFrame" in request && request.lastFrame ? [request.lastFrame] : []),
+    ].map(({ path, mimeType }) => ({ url: path, mimeType })),
+  };
+}
+
+export async function promptForOutput(cwd: string, taskId: string, path: string, owner?: AuthIdentity | null) {
+  return (await generationForOutput(cwd, taskId, path, owner))?.prompt ?? "";
 }
 
 export async function status(cwd: string, taskIds: string[], resume = false, owner?: AuthIdentity | null, recoverCancelled = false) {

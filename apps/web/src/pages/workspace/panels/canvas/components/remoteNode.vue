@@ -1,5 +1,5 @@
 <template>
-  <nodeSkeleton v-if="loading" loading :label="node.data.label || node.type" :handles="node.data.handles" :outputs="node.data.outputs" />
+  <nodeSkeleton v-if="loading" class="pendingNodeComponent" loading :label="node.data.label || node.type" :handles="node.data.handles" :outputs="node.data.outputs" />
   <component v-else-if="activeComponent && !runtimeError" :is="activeComponent" :key="revision" v-bind="$attrs" />
   <el-card v-else class="remoteNodeState failed" shadow="never" role="alert">
     <div class="stateHeader">
@@ -43,6 +43,12 @@ watch(() => props.component, () => {
   runtimeError.value = "";
   revision.value++;
 }, { flush: "sync" });
+const pendingResult = inject<(id: string) => unknown>("pendingMediaToolResult");
+watch(() => Boolean(pendingResult?.(node.id)), (pending, wasPending) => {
+  if (wasPending && !pending && node.type === "remote-imageNode" && node.data.outputs?.image) {
+    revision.value++;
+  }
+});
 
 async function reloadNode() {
   if (!reload || reloading.value) return;

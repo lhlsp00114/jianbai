@@ -3,9 +3,9 @@
     ref="skeleton"
     v-bind="nodeProps"
     :class="{ outpaintNode: outpaintVisible, layerSplitActive: layerSplit?.active }"
-    :topVisible="node.selected && !outpaintVisible && editor?.mode !== 'smartEdit' && !layerSplit?.active"
-    :bottomVisible="node.selected && (lightingVisible || multiAngleVisible || outpaintVisible || editor?.mode === 'smartEdit')"
-    :bottomWidth="660"
+    :topVisible="node.selected && !superResolutionVisible && !outpaintVisible && editor?.mode !== 'smartEdit' && !layerSplit?.active"
+    :bottomVisible="node.selected && (superResolutionVisible || lightingVisible || multiAngleVisible || outpaintVisible || editor?.mode === 'smartEdit')"
+    :bottomWidth="superResolutionVisible ? 'max-content' : 660"
     contentPadding="2px"
     :resizeAspectRatio="previewUrl ? imagePreviewRatio : undefined"
     selectionFrame
@@ -13,21 +13,24 @@
     fullscreenLabel="放大预览"
     :downloadUrl="previewUrl"
     :downloadName="outputFile?.url.split(/[\\/]/).at(-1)"
-    @fullscreen="previewVisible = true"
+    @fullscreen="mediaHistoryRef?.openViewer()"
     :style="{ width: !outputFile && !data.rotationDraft ? `${emptyMediaCardWidth}px` : previewUrl && imageWidth ? `${imageWidth + 6}px` : undefined }">
     <template v-if="imageResolution" #titleMeta><span :title="`${imageResolution} 像素`" :aria-label="`图片分辨率：${imageResolution}`">{{ imageResolution }}</span></template>
     <template #contextActions><eagleMenuItem :file="outputFile" /></template>
     <template v-if="(editor?.mode && editor.mode !== 'smartEdit') || data.rotationDraft" #top><div ref="paintToolbar" /></template>
     <template #topActions>
+      <el-button v-if="comparison && imagePreviewUrl" :icon="IconColumns2" text @click.stop="compareVisible = true">对比原图</el-button>
       <el-button :icon="IconSparkles" :disabled="uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="智能改图" aria-label="智能改图" @click.stop="startEditor('smartEdit')">智能改图</el-button>
       <el-button class="panoramaButton" :icon="IconPanoramaHorizontal" :disabled="uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting || panorama?.busy || !previewUrl" text title="全景图" aria-label="全景图" @click.stop="panorama?.open($event)">全景图<icon-chevron-down class="menuChevron" :size="14" /></el-button>
       <el-button :icon="IconArrowsMaximize" :disabled="uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting || outpaintPrompt?.creating" text title="扩图" aria-label="扩图" @click.stop="openOutpaint">扩图</el-button>
+      <el-button text :icon="superResolutionTool.icon" :disabled="toolsDisabled || toolDialog?.busy || !outputFile" @click.stop="superResolutionVisible = true">超清</el-button>
       <el-button :icon="IconSun" :disabled="uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="打光" aria-label="打光" @click.stop="openLighting">打光</el-button>
       <el-button :icon="IconCameraRotate" :disabled="uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="多角度" aria-label="多角度" @click.stop="openMultiAngle">多角度</el-button>
       <el-button :icon="IconLayoutGrid" :disabled="uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl" :loading="gridSplit?.splitting" text title="宫格切分" aria-label="宫格切分" @click.stop="gridSplit?.open($event)">宫格切分</el-button>
       <el-button text :disabled="uploading || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting || !previewUrl" title="图层分离" aria-label="图层分离" @click.stop="layerSplit?.open()">图层分离</el-button>
       <imageEditMenu :loading="creatingRotation" :disabled="uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" @rotate="createRotation(outputFile)" @crop="startEditor('crop')" @color="startEditor('color')" />
-      <imageAgentMenu :disabled="!outputFile" />
+      <mediaToolMenu :tools="imageTools" :source="outputFile" sourceKind="image" :disabled="toolsDisabled || toolDialog?.busy"
+        :actions="[{ id: 'collage', label: '拼图', icon: IconLayoutGrid, run: () => collage?.open() }]" @select="openTool" />
     </template>
     <template #topRightActions>
       <el-button :icon="IconPencil" :disabled="uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy || !previewUrl || gridSplit?.splitting" text title="标记" aria-label="标记" @click.stop="startEditor('mark')" />
@@ -51,13 +54,18 @@
           alt="节点图片"
           :focusOnDoubleClick="!skeleton?.documentTarget"
           @focus="skeleton?.focusNode()"
-          @preview="previewVisible = true"
+          @preview="mediaHistoryRef?.openViewer()"
           @load="resizeImage"
           @error="ElMessage.error('无法预览该图片')" />
       </div>
       <imageOutpaint v-if="outpaintVisible" ref="outpaintPrompt" :src="imagePreviewUrl" :target="outpaintTarget" :sourceWidth="imageNaturalWidth" :sourceHeight="imageNaturalHeight" :createDraft="createOutpaint" :disabled="uploading || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting" @close="outpaintVisible = false" />
       <input ref="fileInput" class="fileInput" type="file" accept="image/*" aria-label="选择图片" :disabled="uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy" @change="uploadImage" />
-      <div v-if="!outputFile" class="emptyActions">
+      <div v-if="task" class="taskProgress" role="status">
+        <span>{{ task.text }}</span>
+        <progress v-if="task.percent !== undefined" :value="task.percent" max="100" aria-label="图片处理进度" />
+        <progress v-else aria-label="正在处理图片" />
+      </div>
+      <div v-else-if="!outputFile" class="emptyActions">
         <el-button
           class="nodrag nopan"
           :icon="IconUpload"
@@ -79,18 +87,21 @@
           @click.stop="selectAsset">从素材库选择</el-button>
       </div>
       <mediaHistory
-        v-if="node.selected && outputFile && !data.rotationDraft && !editor?.mode && !outpaintVisible"
+        ref="mediaHistoryRef"
+        :hideControls="!node.selected || !outputFile || !!data.rotationDraft || !!editor?.mode || outpaintVisible"
         mediaType="image"
         inline
         replaceable
-        hideHistory
         :current="outputFile"
+        :previewDisabled="!previewUrl"
         :disabled="uploading || layerSplit?.splitting || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting"
         @select="outputs.image = { dataType: 'IMAGE', value: $event }"
         @upload="fileInput?.click()" />
     </div>
-    <template v-if="lightingVisible || multiAngleVisible || outpaintVisible || editor?.mode === 'smartEdit'" #bottom>
-      <div v-if="lightingVisible" ref="lightingTarget" />
+    <template v-if="superResolutionVisible || lightingVisible || multiAngleVisible || outpaintVisible || editor?.mode === 'smartEdit'" #bottom>
+      <superResolutionBar v-if="superResolutionVisible" :disabled="toolsDisabled || toolDialog?.busy" @close="superResolutionVisible = false"
+        @generate="choice => { toolDialog?.open(choice, true); superResolutionVisible = false; }" />
+      <div v-else-if="lightingVisible" ref="lightingTarget" />
       <div v-else-if="multiAngleVisible" ref="multiAngleTarget" />
       <div v-else-if="outpaintVisible" ref="outpaintTarget" />
       <div v-else-if="editor?.mode === 'smartEdit'" class="smartEditArea">
@@ -99,31 +110,29 @@
       </div>
     </template>
   </nodeSkeleton>
+  <imageResultComparison v-if="comparison && compareVisible && imagePreviewUrl" :original="comparison.original" :result="imagePreviewUrl" @close="compareVisible = false" />
   <imageLayerSplit ref="layerSplit" :src="imagePreviewUrl" :source="outputFile" :target="editorPreview" :disabled="uploading || editor?.busy || lighting?.generating || multiAngle?.generating || panorama?.busy || gridSplit?.splitting" />
   <imageLighting v-if="lightingVisible" ref="lighting" :src="imagePreviewUrl" :source="outputFile" :target="lightingTarget" :disabled="uploading || gridSplit?.splitting" @close="lightingVisible = false" />
   <imageMultiAngle v-if="multiAngleVisible" ref="multiAngle" :src="imagePreviewUrl" :source="outputFile" :target="multiAngleTarget" :disabled="uploading || gridSplit?.splitting" @close="multiAngleVisible = false" />
   <imagePanorama ref="panorama" :src="imagePreviewUrl" :source="outputFile" :disabled="uploading || editor?.busy || lighting?.generating || multiAngle?.generating || gridSplit?.splitting" @open="openPanorama" />
   <imageGridSplit ref="gridSplit" :src="imagePreviewUrl" :disabled="uploading || layerSplit?.splitting || lighting?.generating || multiAngle?.generating || panorama?.busy" :active="node.selected" />
-  <imageViewer
-    v-if="previewVisible && previewUrl"
-    :urlList="[imagePreviewUrl]"
-    :downloadUrl="imagePreviewUrl"
-    :downloadName="outputFile?.url.split(/[\\/]/).at(-1)"
-    @close="previewVisible = false" />
+  <imageCollage ref="collage" />
+  <mediaToolDialog ref="toolDialog" :file="outputFile" :src="imagePreviewUrl" :disabled="toolsDisabled" :run="(tool, context) => runImageTool(tool, context, ai.generateImage)" />
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { IconPhoto, IconUpload, IconFolder, IconLayoutGrid, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown, IconSparkles, IconArrowsMaximize } from "@tabler/icons-vue";
+import { IconPhoto, IconUpload, IconFolder, IconLayoutGrid, IconPencil, IconSun, IconCameraRotate, IconPanoramaHorizontal, IconChevronDown, IconSparkles, IconArrowsMaximize, IconColumns2 } from "@tabler/icons-vue";
 import { ElButton, ElMessage } from "element-plus";
-import { nodeSkeleton, nodeTools, useNode, uploadNodeFile, z, type NodeHandle } from "@toonflow/nodes-scaffold/runtime";
+import { nodeSkeleton, nodeTools, useNode, uploadNodeFile, z, type NodeHandle, type NodeMediaValue } from "@toonflow/nodes-scaffold/runtime";
 import { getMediaMimeType } from "@toonflow/node-shared/mediaTypes";
 import { emptyMediaCardWidth, getMediaPreviewSize } from "@toonflow/node-shared/mediaPreviewSize";
+import imageCollage from "./components/imageCollage.vue";
 import imageGridSplit from "./components/imageGridSplit.vue";
 import imageLayerSplit from "./components/imageLayerSplit.vue";
 import imageEditor from "./components/imageEditor.vue";
+import imageResultComparison from "./components/imageResultComparison.vue";
 import imageEditMenu from "./components/imageEditMenu.vue";
-import imageAgentMenu from "./components/imageAgentMenu.vue";
 import imageLighting from "./components/imageLighting.vue";
 import imagePanorama from "./components/imagePanorama.vue";
 import imageMultiAngle from "./components/imageMultiAngle.vue";
@@ -132,7 +141,11 @@ import imageSmartEdit from "./components/imageSmartEdit.vue";
 import imageOutpaint from "./components/imageOutpaint.vue";
 import type { OutpaintDraftInput } from "./imageOutpaint";
 import { useImageRotation, type ImageRotation } from "./useImageRotation";
-import imageViewer from "@toonflow/node-shared/imageViewer";
+import mediaToolMenu from "@toonflow/node-shared/mediaToolMenu";
+import mediaToolDialog from "@toonflow/node-shared/mediaToolDialog";
+import { useMediaToolResult, type MediaToolSelection } from "@toonflow/node-shared/mediaTools";
+import superResolutionBar from "./components/superResolutionBar.vue";
+import { imageTools, runImageTool, superResolutionTool } from "./imageTools";
 import mediaHistory from "@toonflow/node-shared/mediaHistory";
 import eagleMenuItem from "@toonflow/node-shared/eagleMenuItem";
 
@@ -144,13 +157,20 @@ defineOptions({
     { id: "image", type: "source", dataType: "IMAGE", label: "图片输出" },
   ] satisfies NodeHandle[],
 });
-const { node, nodeProps, outputs, nodeEvent, files, updateNodeInternals } = useNode({
+const { node, nodeProps, outputs, nodeEvent, files, ai, updateNodeInternals } = useNode({
   label: "图片",
 });
 const fileInput = ref<HTMLInputElement>();
+const { task } = useMediaToolResult(node.id, "image");
 const data = computed(() => node.data as { rotationDraft?: ImageRotation; model?: string; size?: string; ratio?: string });
+const compareVisible = ref(false);
+const comparison = computed(() => {
+  const pair = (node.data as { imageComparison?: { original?: NodeMediaValue; resultUrl?: string } }).imageComparison;
+  if (outputFile.value && pair?.resultUrl === outputFile.value.url && pair.original?.url && pair.original.mimeType?.startsWith("image/")) return { original: pair.original };
+});
 const { createRotation, creatingRotation } = useImageRotation();
 const rotationEditor = ref<InstanceType<typeof imageRotation>>();
+const collage = ref<InstanceType<typeof imageCollage>>();
 const gridSplit = ref<InstanceType<typeof imageGridSplit>>();
 const layerSplit = ref<InstanceType<typeof imageLayerSplit>>();
 const editorPreview = ref<HTMLElement>();
@@ -160,6 +180,7 @@ const outpaintTarget = ref<HTMLElement>();
 const outpaintVisible = ref(false);
 const paintToolbar = ref<HTMLElement>();
 const lighting = ref<InstanceType<typeof imageLighting>>();
+const superResolutionVisible = ref(false);
 const lightingTarget = ref<HTMLElement>();
 const lightingVisible = ref(false);
 const multiAngle = ref<InstanceType<typeof imageMultiAngle>>();
@@ -167,8 +188,10 @@ const multiAngleTarget = ref<HTMLElement>();
 const multiAngleVisible = ref(false);
 const panorama = ref<InstanceType<typeof imagePanorama>>();
 const uploading = ref(false);
+const toolDialog = ref<InstanceType<typeof mediaToolDialog>>();
+const toolsDisabled = computed(() => !!(uploading.value || data.value.rotationDraft || outpaintVisible.value || layerSplit.value?.active || editor.value?.busy || lighting.value?.generating || multiAngle.value?.generating || panorama.value?.busy || gridSplit.value?.splitting));
 const skeleton = ref<InstanceType<typeof nodeSkeleton>>();
-const previewVisible = ref(false);
+const mediaHistoryRef = ref<InstanceType<typeof mediaHistory>>();
 const smartEditToolbar = ref<HTMLElement>();
 const imageWidth = ref(0);
 const imagePreviewRatio = ref<number>();
@@ -177,6 +200,8 @@ const imageNaturalWidth = ref(0);
 const imageNaturalHeight = ref(0);
 
 const outputFile = computed(() => outputs.value.image?.dataType === "IMAGE" ? outputs.value.image.value : undefined);
+watch([() => node.selected, () => outputFile.value?.url], () => { superResolutionVisible.value = false; });
+watch(outputFile, () => { compareVisible.value = false; });
 watch(outputFile, () => { imageResolution.value = ""; imageWidth.value = imageNaturalWidth.value = imageNaturalHeight.value = 0; outpaintVisible.value = false; }, { flush: "sync" });
 const previewUrl = files.useFileUrl(
   outputFile,
@@ -251,6 +276,14 @@ async function saveRotation(file: File, signal: AbortSignal) {
   signal.throwIfAborted();
   outputs.value.image = { dataType: "IMAGE", value: { url, mimeType: "image/png" } };
   data.value.rotationDraft = undefined;
+}
+
+function openTool(choice: MediaToolSelection) {
+  if (toolsDisabled.value || toolDialog.value?.busy || !outputFile.value) return;
+  editor.value?.cancel();
+  lightingVisible.value = false;
+  multiAngleVisible.value = false;
+  toolDialog.value?.open(choice);
 }
 
 function openPanorama() {
@@ -364,6 +397,16 @@ function showError(error: unknown, fallback: string) {
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .taskProgress {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    width: 65%;
+    font-size: 13px;
+    color: var(--el-text-color-secondary);
+    progress { width: 100%; height: 6px; accent-color: var(--el-color-primary); }
   }
 
   .emptyActions {

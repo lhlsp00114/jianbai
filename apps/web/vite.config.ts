@@ -55,7 +55,7 @@ export default defineConfig(({ command }) => ({
     i18nPlugin(),
     vue(),
     components({
-      globsExclude: ["src/components/settings/panels/**/*Dialog.vue"],
+      globsExclude: ["src/components/settings/panels/**/*Dialog.vue", "src/components/updateBox/index.vue"],
       // ACT: 声明由开发服务生成，避免 dev 与 build 并行抢写同一源码文件。
       dts: command === "serve" ? "src/types/components.d.ts" : false,
       resolvers: [

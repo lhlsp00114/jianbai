@@ -205,7 +205,12 @@ type Entry = { id: string; kind: "skill" | "prompt"; title: string; content: str
 const visible = defineModel<boolean>({ default: false });
 const props = defineProps<{ sendToCanvas?: (entry: Entry) => Promise<void>; officialPromptsOnOpen?: boolean }>();
 const category = ref<"skill" | "prompt" | "builtin" | "models" | "style" | "color" | "composition">("prompt");
-const instructionTabs = [{ value: "text", label: translate("文本节点") }, { value: "comic", label: translate("漫画提示词") }, { value: "image", label: translate("图片生成节点") }] as const;
+const instructionTabs = [
+  { value: "text", label: translate("文本节点") },
+  { value: "comic", label: translate("漫画提示词") },
+  { value: "image", label: translate("图片/视频生成节点") },
+  { value: "outpaint", label: translate("扩图") },
+] as const;
 const instructionType = ref<(typeof instructionTabs)[number]["value"]>("text");
 const libraryView = ref<"mine" | "official" | "recent">("mine");
 type PresetTab = "official" | "mine" | "favorites" | "recent";

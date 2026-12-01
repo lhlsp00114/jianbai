@@ -1,7 +1,9 @@
 <template>
   <canvasToolbar
     v-if="visible"
-    class="selectionToolbar"
+    class="selectionToolbar nodrag nopan nowheel"
+    shadow="never"
+    :bodyStyle="{ padding: '4px' }"
     :style="toolbarStyle"
     @keydown.esc.prevent="colorMenuVisible = false">
       <template v-if="selectedStack">
@@ -94,8 +96,10 @@ import canvasToolbar from "./canvasToolbar.vue";
 const props = defineProps<{
   batchHistory: (action: () => Promise<void>) => Promise<void>;
   getSignal: () => AbortSignal;
+  canDelete: boolean;
   disabled?: boolean;
 }>();
+const emit = defineEmits<{ deleteSelection: [] }>();
 const flow = useVueFlow();
 const busy = ref(false);
 const colorMenuVisible = ref(false);
@@ -192,13 +196,17 @@ const visible = computed(() => !props.disabled && !flow.userSelectionActive.valu
 watch(() => visible.value && hasGroup.value, value => {
   if (!value) colorMenuVisible.value = false;
 });
+const selectionBounds = computed(() => getRectOfNodes(flow.getSelectedNodes.value));
 const toolbarStyle = computed(() => {
-  const bounds = getRectOfNodes(flow.getSelectedNodes.value);
+  const bounds = selectionBounds.value;
   const { x, y, zoom } = flow.viewport.value;
   const left = x + (bounds.x + bounds.width / 2) * zoom;
   const top = y + (bounds.y - (flow.nodesSelectionActive.value ? 20 : 12) - (hasGroup.value ? 30 : 0)) * zoom;
-  // 与节点工具条一样锚定内容，不再因视口边缘或工具条宽度变化偏移。
-  return { left: `${left}px`, top: `${top}px`, "--selectionToolbarZoom": zoom };
+  const { width, height } = flow.dimensions.value;
+  return {
+    "--selectionCenter": `${left}px`, "--selectionTop": `${top}px`,
+    "--canvasWidth": `${width}px`, "--canvasHeight": `${height}px`,
+  };
 });
 
 function changeGroupColor(color: string | null) {
@@ -598,19 +606,55 @@ defineExpose({ operate, startDragCopy, busy });
 
 <style scoped lang="scss">
 .selectionToolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
   z-index: 6;
-  transform: translate(-50%, -100%) scale(var(--selectionToolbarZoom, 1));
-  transform-origin: center bottom;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 72px);
+  overflow-y: auto;
+  transition-property: box-shadow;
+  // translate 的百分比随工具栏实际尺寸变化，换行时仍贴近选区并避开顶部导航。
+  transform: translate(
+    clamp(8px, calc(var(--selectionCenter) - 50%), calc(var(--canvasWidth) - 100% - 8px)),
+    clamp(64px, calc(var(--selectionTop) - 100%), calc(var(--canvasHeight) - 100% - 8px))
+  );
 
-  .colorButton.el-button {
-    width: 28px;
-    padding: 0;
+  :deep(.toolbarActions) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
 
-    .colorPreview {
-      width: 18px;
-      height: 18px;
-      border: 1px solid rgb(255 255 255 / 20%);
-      border-radius: 50%;
+    .el-button {
+      max-width: 100%;
+      min-height: 28px;
+      height: auto;
+      margin: 0;
+      padding: 4px 8px;
+      line-height: 1.35;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .colorButton {
+      width: 28px;
+      padding: 0;
+
+      .colorPreview {
+        width: 18px;
+        height: 18px;
+        border: 1px solid rgb(255 255 255 / 20%);
+        border-radius: 50%;
+      }
+    }
+
+    .toolbarDivider {
+      height: 16px;
+      margin: 0 4px;
+      border-left: 1px solid var(--el-border-color-lighter);
     }
   }
 }

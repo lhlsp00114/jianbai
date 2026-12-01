@@ -33,9 +33,10 @@
       </el-card>
     </div>
     <div class="providerActions">
-      <el-button class="addButton" :icon="IconPlus" @click="openProvider()">添加供应商</el-button>
+      <el-button class="addButton" :icon="IconPlus" @click="openProvider()">内置供应商</el-button>
+      <el-button class="addButton" :icon="IconPlus" @click="openProvider(undefined, 'custom')">自定义供应商</el-button>
     </div>
-    <component :is="addCustomProviderDialog" v-model="providerDialogVisible" :provider="editingProvider" />
+    <component :is="addCustomProviderDialog" v-model="providerDialogVisible" :provider="editingProvider" :initialMode="initialMode" />
   </div>
 </template>
 
@@ -63,10 +64,12 @@ function getProviderVersion(provider: CustomProvider) {
   return typeof version === "string" ? version.trim() : "";
 }
 
-function openProvider(provider?: CustomProvider) {
+const initialMode = ref<"builtin" | "custom">("builtin");
+function openProvider(provider?: CustomProvider, mode: "builtin" | "custom" = "builtin") {
   if (provider?.id.toLowerCase() === "toonflow") return;
   addCustomProviderDialog.value ??= defineAsyncComponent(() => import("./addCustomProviderDialog.vue"));
   editingProvider.value = provider;
+  initialMode.value = mode;
   providerDialogVisible.value = true;
 }
 

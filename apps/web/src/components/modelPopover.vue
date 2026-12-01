@@ -1,13 +1,23 @@
 <template>
   <div class="modelPopover">
+    <modelSelect v-if="directSelect" class="agentModelSelect" :modelValue="selectedModelChoice ? selectedModel : ''" :disabled="disabled" placement="top-start" placeholder="选择模型" aria-label="选择模型" noDataText="请先在设置中添加模型" @update:modelValue="selectedModel = $event" @change="reasoningEffort = ''" @visibleChange="visible = $event">
+      <template #label="{ label }"><modelLabel :label="label" :modelId="selectedModelChoice?.modelId" :providerId="selectedModelChoice?.providerId" :providerLabel="selectedModelChoice?.providerLabel" /></template>
+      <template v-if="!modelChoices.length && !multiTenantEnabled && !toonflowAccountToken && openSettingsPanel" #empty><modelLoginGuide /></template>
+      <el-option-group v-for="provider in modelGroups" :key="provider.id" :label="provider.label">
+        <el-option v-for="model in provider.models" :key="model.value" :label="model.label" :value="model.value">
+          <modelLabel :label="model.label" :modelId="model.modelId" :providerId="provider.id" :providerLabel="provider.label" />
+        </el-option>
+      </el-option-group>
+    </modelSelect>
     <el-popover
+      v-else
       v-model:visible="visible"
       trigger="click"
       placement="top-start"
       :width="340"
       :offset="10"
       :showArrow="false"
-      popperClass="agentModelPopover"
+      popperClass="hostAgentModelPopover"
       :popperStyle="{ padding: '20px', maxWidth: 'calc(100vw - 24px)' }">
       <template #reference>
         <el-button class="modelButton" :class="{ iconOnly }" text :disabled="disabled" aria-label="模型与思考强度设置" :aria-expanded="visible" :title="iconOnly ? modelButtonTitle : undefined">
@@ -62,13 +72,14 @@ import { ElSlider } from "element-plus";
 import { modelIcon } from "@toonflow/model-icons";
 import { useNodeModelSelection } from "@toonflow/nodes-scaffold/nodeAi";
 import modelLabel from "@toonflow/node-shared/modelLabel";
+import modelSelect from "@toonflow/node-shared/modelSelect";
 import type { ThinkingLevel } from "@toonflow/server/modelReasoning";
 import { modelChoices, multiTenantEnabled, refreshModelChoices, toonflowAccountToken } from "@/stores/settings";
 import modelLoginGuide from "./modelLoginGuide.vue";
 
 const selectedModel = defineModel<string>({ default: "" });
 const reasoningEffort = defineModel<string>("reasoningEffort", { default: "" });
-const props = withDefaults(defineProps<{ active?: boolean; disabled?: boolean; iconOnly?: boolean }>(), { active: true, disabled: false });
+const props = withDefaults(defineProps<{ active?: boolean; disabled?: boolean; iconOnly?: boolean; directSelect?: boolean }>(), { active: true, disabled: false });
 const visible = ref(false);
 const openSettingsPanel = inject<(id: string) => void>("openSettingsPanel");
 const reasoningId = useId();
@@ -111,6 +122,13 @@ watch(visible, value => { if (value) void refreshModelChoices().catch(() => {});
   min-width: 0;
   max-width: 100%;
 
+  .agentModelSelect {
+    width: 230px;
+    max-width: 100%;
+    .el-select__wrapper { background: transparent; box-shadow: none; cursor: pointer; }
+    .el-select__wrapper:hover { background: var(--el-fill-color-light); }
+  }
+
   .modelButton {
     max-width: 100%;
     min-width: 0;
@@ -148,7 +166,7 @@ watch(visible, value => { if (value) void refreshModelChoices().catch(() => {});
   }
 }
 
-.agentModelPopover {
+.hostAgentModelPopover {
   .modelOptions {
     .el-form-item {
       margin-bottom: 20px;

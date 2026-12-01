@@ -13,6 +13,7 @@ import { readDocument } from "@/utils/documents";
 import { getConfiguredProviders, getModelLimits, getModelReasoning, getProviderBaseUrl, providerSchema } from "@/utils/ai/provider";
 import { modelGateway, requireDirectModelAccess } from "@/utils/multiTenant/gateway";
 import { createBillingUsageTracker } from "@/utils/ai/billingUsage";
+import { mediaKeyGroups, preferredProviderId } from "@/utils/media/keyGroups";
 
 export { fetchProviderModels } from "@/utils/ai/models";
 export { accountProviderSchema, getAccountProvider, getAccountToken, getConfiguredProviders, getModelLimits, getModelReasoning, providerSchema, reasoningEffortsSchema } from "@/utils/ai/provider";
@@ -20,7 +21,8 @@ export { accountProviderSchema, getAccountProvider, getAccountToken, getConfigur
 export async function getConfiguredModel(providerId: string, modelId: string) {
   const execution = modelGateway.enabled() ? await modelGateway.resolve("text", providerId, modelId) : undefined;
   const resolved = execution?.upstream;
-  const parsed = providerSchema.safeParse(resolved?.provider ?? getConfiguredProviders().find(item => item?.id === providerId));
+  const selectedId = execution ? providerId : preferredProviderId(providerId, modelId, "text");
+  const parsed = providerSchema.safeParse(resolved?.provider ?? getConfiguredProviders(true).find(item => item?.id === selectedId));
   if (!parsed.success) {
     const official = providerId.toLowerCase() === "toonflow";
     throw Object.assign(new Error(official ? "请先登录 Toonflow 账号并刷新供应商" : "请先在设置中配置模型供应商"), { status: official ? 401 : 400 });
@@ -45,6 +47,7 @@ export type ConfiguredModel = Awaited<ReturnType<typeof getConfiguredModel>>;
 
 export async function listAiModels() {
   if (modelGateway.enabled()) return modelGateway.catalog(["text"]);
+  const groups = mediaKeyGroups();
   const providers = getConfiguredProviders()
     .filter(provider => provider?.id?.toLowerCase() !== "toonflow")
     .sort((left, right) => Number(right?.id === "tokenGo") - Number(left?.id === "tokenGo"));
@@ -57,6 +60,7 @@ export async function listAiModels() {
       const limits = getModelLimits(provider.id, model);
       return {
         providerId: provider.id, providerLabel: provider.label, protocol: provider.protocol, modelId: model.id, label: model.label,
+        legacyProviderIds: groups.filter(group => group.providerId === provider.id).map(group => group.id),
         contextWindow: limits.contextWindow, maxOutputTokens: limits.maxTokens,
         reasoningLevels: getModelReasoning(provider.id, model, provider.protocol).reasoningLevels,
       };
@@ -120,7 +124,7 @@ export async function readAiReferences(
     const unsupported = provider && getUnsupportedFileText(provider, { path: item.value.url, mimeType: item.value.mimeType });
     if (unsupported) return { dataType: "STRING" as const, value: unsupported };
     const media = await readReference(directory, { path: item.value.url, mimeType: item.value.mimeType }, item.dataType.toLowerCase(), signal);
-    return { dataType: item.dataType, value: `data:${media.mimeType};base64,${media.data}` };
+    return { dataType: item.dataType, ...(item.dataType === "VIDEO" ? { path: item.value.url } : {}), value: `data:${media.mimeType};base64,${media.data}` };
   }));
 }
 
@@ -207,7 +211,7 @@ export function streamAi(
   };
   const usageTracker = createBillingUsageTracker(provider.protocol);
   const files = createFileTransport({ ...provider, apiUrl: baseUrl }, {
-    signal, ...(configured.route ? { fetch: usageTracker.fetch(globalThis.fetch) } : {}),
+    signal, forwardVideo: true, ...(configured.route ? { fetch: usageTracker.fetch(globalThis.fetch) } : {}),
   });
   const requestContext = configured.route ? {
     ...context,
@@ -245,8 +249,13 @@ export function streamAi(
       }
       await files.prepare(body);
       const imageBytes = getRequestFiles(body).filter(file => file.mimeType.toLowerCase().startsWith("image/")).reduce((sum, file) => sum + file.inlineBytes, 0);
-      if (imageBytes > (provider.maxRequestImageBytes ?? 20 * 1024 * 1024)
-        || Buffer.byteLength(JSON.stringify(body), "utf8") > (provider.maxRequestBytes ?? 32 * 1024 * 1024)) {
+      const requestBytes = Buffer.byteLength(JSON.stringify(body), "utf8");
+      const requestLimit = provider.maxRequestBytes ?? 32 * 1024 * 1024;
+      if (requestBytes > requestLimit) {
+        const videos = references.flatMap(item => item.dataType === "VIDEO" && item.path ? [item.path] : []);
+        if (videos.length) throw new Error(`含视频的请求共 ${(requestBytes / 1048576).toFixed(1)} MiB，上限 ${(requestLimit / 1048576).toFixed(1)} MiB。请剪短或压缩参考视频：${videos.join("、")}`);
+      }
+      if (imageBytes > (provider.maxRequestImageBytes ?? 20 * 1024 * 1024) || requestBytes > requestLimit) {
         throw new Error("模型请求超过附件或请求体字节预算，请减少附件或上下文后重试");
       }
       return body;
